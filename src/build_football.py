@@ -16,57 +16,50 @@ FOOTBALL_TEMPLATE = """<!doctype html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Football Model Sheet</title>
+<title>Football Sheet</title>
 <style>
-  :root{--bg:#f4f6f9;--card:#fff;--line:#cbd5e1;--ink:#0f172a;--muted:#475569;--blue:#dbeafe;--purp:#ede9fe}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,sans-serif;padding:12px}
-  .wrap{max-width:720px;margin:0 auto;display:grid;gap:12px}
+  body{margin:0;background:#fff;color:#111827;font-family:Calibri,Inter,system-ui,-apple-system,sans-serif;padding:14px}
+  .wrap{max-width:760px;margin:0 auto;display:grid;gap:12px}
   .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
   .nav{display:flex;gap:6px;flex-wrap:wrap}
-  .nav a{text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:8px 12px;border-radius:8px;font-size:13px;font-weight:700}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:12px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  @media(max-width:600px){.grid2{grid-template-columns:1fr}}
-  label{display:grid;gap:5px;font-size:12px;font-weight:700;color:var(--muted)}
-  select,button{height:44px;border-radius:8px;border:1px solid var(--line);font-size:15px;padding:0 10px;background:#fff;color:var(--ink)}
-  button{background:#0f172a;color:#fff;font-weight:700;cursor:pointer}
-  .sheet{width:100%;border-collapse:collapse;font-size:14px}
-  .sheet td,.sheet th{border:1px solid var(--line);padding:9px 10px}
-  .sheet th{background:#cbd5e1;text-align:left;font-size:13px}
-  .lbl{background:#e2e8f0;font-weight:700;width:32%}
-  .sub{background:#f1f5f9;color:var(--muted);font-weight:600;width:18%}
-  .xg-h{background:var(--blue);font-weight:800}
-  .xg-a{background:var(--purp);font-weight:800}
-  .num{font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
-  .status{font-size:12px;color:var(--muted);font-weight:600}
+  .nav a{text-decoration:none;color:#111827;background:#f3f4f6;border:1px solid #d1d5db;padding:6px 12px;border-radius:6px;font-size:13px;font-weight:600}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:#f9fafb;border:1px solid #e5e7eb;padding:12px;border-radius:8px}
+  label{display:grid;gap:4px;font-size:12px;font-weight:700;color:#374151}
+  select,button{height:38px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#111827;font-size:14px;padding:0 10px}
+  .copy{background:#111827;color:#fff;font-weight:700;cursor:pointer}
+  .scroll{overflow-x:auto}
+  .sheet{width:100%;min-width:540px;border-collapse:collapse;font-size:15px}
+  .sheet td{border:1px solid #e5e7eb;padding:8px 12px;vertical-align:middle}
+  .spacer td{border:none;height:10px;padding:0;background:#fff}
+  .team-cell{background:#f3f4f6;width:26%}
+  .team-cell select{width:100%;height:34px;font-weight:600}
+  .metric-h{background:#dbeafe;width:22%}
+  .val-h{background:#dbeafe;font-weight:700;font-variant-numeric:tabular-nums}
+  .metric-a{background:#ede9fe}
+  .val-a{background:#ede9fe;font-weight:700;font-variant-numeric:tabular-nums}
+  .hdr-bar td{background:#e5e7eb;font-weight:600}
+  .mkt-lbl{background:#e5e7eb;width:22%}
+  .side-lbl{background:#e5e7eb;width:16%}
+  .odds-cell{background:#e5e7eb;font-variant-numeric:tabular-nums;width:12%}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div>
-      <h1 style="margin:0;font-size:20px">Football Model Sheet</h1>
-      <div class="status" id="meta"></div>
-    </div>
+    <h1 style="margin:0;font-size:20px">Football Model</h1>
     <div class="nav">
       <a href="../">Hub</a>
-      <a href="./">Football</a>
       <a href="../basketball/">Basketball</a>
+      <a href="./">Football</a>
     </div>
   </div>
-  <div class="card">
-    <div class="grid2">
-      <label>League <select id="league"></select></label>
-      <label>Export <button id="copyBtn" type="button">Copy for Sheets</button></label>
-    </div>
-    <div class="grid2">
-      <label>Home Team <select id="home"></select></label>
-      <label>Away Team <select id="away"></select></label>
-    </div>
+  <div class="controls">
+    <label>League <select id="league"></select></label>
+    <button id="copyBtn" class="copy" type="button">Copy for Sheets</button>
   </div>
-  <div class="card" style="padding:0;overflow-x:auto">
-    <table class="sheet" id="tbl"></table>
+  <div class="scroll">
+    <table class="sheet" id="sheet"></table>
   </div>
 </div>
 <script>
@@ -86,9 +79,12 @@ function amOdds(p){
   if(p<=0.001||p>=0.999)return "-";
   return p>=0.5?String(-Math.round(p/(1-p)*100)):"+"+String(Math.round((1-p)/p*100));
 }
-function heat(p){
-  const alpha=Math.min(0.62,Math.max(0.14,Math.abs(p-0.5)*1.25));
-  return p>=0.5?`rgba(34,197,94,${alpha.toFixed(2)})`:`rgba(239,68,68,${alpha.toFixed(2)})`;
+function heatBg(p){
+  if(p>=0.70)return "#43a047";
+  if(p>=0.55)return "#a5d6a7";
+  if(p>=0.45)return "#f3f4f6";
+  if(p>=0.30)return "#f4a28c";
+  return "#e57373";
 }
 function calc(lg,h,a){
   const rh=lg.ratings[h]||{h_att:1,h_def:1,a_att:1,a_def:1};
@@ -109,41 +105,83 @@ function calc(lg,h,a){
   if(tot>0){o25/=tot;o35/=tot;btts/=tot;}
   return {lh,la,o25,u25:1-o25,o35,u35:1-o35,btts,bttsNo:1-btts};
 }
-function marketRows(label,pA,pB,nameA,nameB){
+
+const lSel=document.getElementById("league");
+let curHome="", curAway="";
+
+function opts(teams, selected){
+  return teams.map((t,i)=>`<option value="${i}"${t===selected?" selected":""}>${t}</option>`).join("");
+}
+function mktBlock(title, s1, p1, s2, p2){
   return `
-    <tr><td class="lbl" rowspan="2">${label}</td><td class="sub">${nameA}</td><td class="num" style="background:${heat(pA)}">${(pA*100).toFixed(1)}%</td><td class="num">${decOdds(pA)}</td><td class="num">${amOdds(pA)}</td></tr>
-    <tr><td class="sub">${nameB}</td><td class="num" style="background:${heat(pB)}">${(pB*100).toFixed(1)}%</td><td class="num">${decOdds(pB)}</td><td class="num">${amOdds(pB)}</td></tr>
+    <tr>
+      <td class="mkt-lbl" rowspan="2">${title}</td>
+      <td class="side-lbl">${s1}</td>
+      <td style="background:${heatBg(p1)};font-weight:700;font-variant-numeric:tabular-nums">${(p1*100).toFixed(1)}%</td>
+      <td class="odds-cell">${decOdds(p1)}</td>
+      <td class="odds-cell">${amOdds(p1)}</td>
+    </tr>
+    <tr>
+      <td class="side-lbl">${s2}</td>
+      <td style="background:${heatBg(p2)};font-weight:700;font-variant-numeric:tabular-nums">${(p2*100).toFixed(1)}%</td>
+      <td class="odds-cell">${decOdds(p2)}</td>
+      <td class="odds-cell">${amOdds(p2)}</td>
+    </tr>
+    <tr class="spacer"><td colspan="5"></td></tr>
   `;
 }
-const lSel=document.getElementById("league"),hSel=document.getElementById("home"),aSel=document.getElementById("away");
-function render(){
-  const lg=DATA.leagues[lSel.value],h=hSel.value,a=aSel.value,m=calc(lg,h,a);
-  document.getElementById("meta").textContent=`Decay 45d · Form 35% · Pseudo 4 · Avg xG ${lg.avg_h.toFixed(2)} / ${lg.avg_a.toFixed(2)}`;
-  document.getElementById("tbl").innerHTML=`
-    <tr><th colspan="2">Team</th><th>Metric</th><th colspan="2" style="text-align:right">Projection</th></tr>
-    <tr><td class="xg-h" colspan="2">${h}</td><td class="sub">Home xG</td><td class="num xg-h" colspan="2">${m.lh.toFixed(2)}</td></tr>
-    <tr><td class="xg-a" colspan="2">${a}</td><td class="sub">Away xG</td><td class="num xg-a" colspan="2">${m.la.toFixed(2)}</td></tr>
-    <tr><th colspan="2">Market</th><th>Side</th><th style="text-align:right">Prob</th><th style="text-align:right">Odds</th></tr>
-    ${marketRows("Total O/U 2.5",m.o25,m.u25,"Over","Under")}
-    ${marketRows("Total O/U 3.5",m.o35,m.u35,"Over","Under")}
-    ${marketRows("BTTS",m.btts,m.bttsNo,"Yes","No")}
-  `;
-}
-function fillTeams(){
+
+function renderSheet(){
   const lg=DATA.leagues[lSel.value];
-  hSel.innerHTML=lg.teams.map(t=>`<option>${t}</option>`).join("");
-  aSel.innerHTML=lg.teams.map(t=>`<option>${t}</option>`).join("");
-  if(lg.teams.length>1)aSel.selectedIndex=1;
-  render();
+  const m=calc(lg,curHome,curAway);
+  document.getElementById("sheet").innerHTML=`
+    <tr>
+      <td class="team-cell"><select id="homeSel">${opts(lg.teams,curHome)}</select></td>
+      <td class="metric-h">Home xG</td>
+      <td class="val-h" colspan="3">${m.lh.toFixed(2)}</td>
+    </tr>
+    <tr class="spacer"><td colspan="5"></td></tr>
+    <tr>
+      <td class="team-cell"><select id="awaySel">${opts(lg.teams,curAway)}</select></td>
+      <td class="metric-a">Away xG</td>
+      <td class="val-a" colspan="3">${m.la.toFixed(2)}</td>
+    </tr>
+    <tr class="spacer"><td colspan="5"></td></tr>
+    <tr class="hdr-bar"><td colspan="5">Odds</td></tr>
+    <tr class="spacer"><td colspan="5"></td></tr>
+    ${mktBlock("Total O/U 2.5","Over",m.o25,"Under",m.u25)}
+    ${mktBlock("Total O/U 3.5","Over",m.o35,"Under",m.u35)}
+    ${mktBlock("BTTS","Yes",m.btts,"No",m.bttsNo)}
+  `;
+  document.getElementById("homeSel").onchange=(e)=>{curHome=lg.teams[e.target.value];renderSheet();};
+  document.getElementById("awaySel").onchange=(e)=>{curAway=lg.teams[e.target.value];renderSheet();};
 }
+
+function onLeagueChange(){
+  const lg=DATA.leagues[lSel.value];
+  curHome=lg.teams[0]||"";
+  curAway=lg.teams[1]||lg.teams[0]||"";
+  renderSheet();
+}
+
 lSel.innerHTML=DATA.leagues.map((l,i)=>`<option value="${i}">${l.title}</option>`).join("");
-lSel.onchange=fillTeams;hSel.onchange=render;aSel.onchange=render;
+lSel.onchange=onLeagueChange;
 document.getElementById("copyBtn").onclick=()=>{
-  const lg=DATA.leagues[lSel.value],h=hSel.value,a=aSel.value,m=calc(lg,h,a);
-  const txt=[`${h} vs ${a}\tHome xG\t${m.lh.toFixed(2)}\tAway xG\t${m.la.toFixed(2)}`,`O/U 2.5 Over\t${(m.o25*100).toFixed(1)}%\t${decOdds(m.o25)}\t${amOdds(m.o25)}`,`O/U 3.5 Over\t${(m.o35*100).toFixed(1)}%\t${decOdds(m.o35)}\t${amOdds(m.o35)}`,`BTTS Yes\t${(m.btts*100).toFixed(1)}%\t${decOdds(m.btts)}\t${amOdds(m.btts)}`].join("\\n");
+  const lg=DATA.leagues[lSel.value];
+  const m=calc(lg,curHome,curAway);
+  const txt=[
+    `${curHome}\tHome xG\t${m.lh.toFixed(2)}`,
+    `${curAway}\tAway xG\t${m.la.toFixed(2)}`,
+    `Total O/U 2.5\tOver\t${(m.o25*100).toFixed(1)}%\t${decOdds(m.o25)}\t${amOdds(m.o25)}`,
+    `Total O/U 2.5\tUnder\t${(m.u25*100).toFixed(1)}%\t${decOdds(m.u25)}\t${amOdds(m.u25)}`,
+    `Total O/U 3.5\tOver\t${(m.o35*100).toFixed(1)}%\t${decOdds(m.o35)}\t${amOdds(m.o35)}`,
+    `Total O/U 3.5\tUnder\t${(m.u35*100).toFixed(1)}%\t${decOdds(m.u35)}\t${amOdds(m.u35)}`,
+    `BTTS\tYes\t${(m.btts*100).toFixed(1)}%\t${decOdds(m.btts)}\t${amOdds(m.btts)}`,
+    `BTTS\tNo\t${(m.bttsNo*100).toFixed(1)}%\t${decOdds(m.bttsNo)}\t${amOdds(m.bttsNo)}`
+  ].join("\\n");
   navigator.clipboard?.writeText(txt);
 };
-fillTeams();
+onLeagueChange();
 </script>
 </body>
 </html>"""
@@ -227,9 +265,10 @@ def process_league(csv_path: Path, src_root: Path, ratings_root: Path):
     (ratings_root / slug).mkdir(parents=True, exist_ok=True)
     pd.DataFrame(orows).sort_values("Club").to_csv(ratings_root / slug / "table_overall.csv", index=False)
 
+    title = rel.parts[0] if len(rel.parts) >= 2 else csv_path.stem
     return {
         "slug": slug,
-        "title": slug.replace("-", " ").title(),
+        "title": title,
         "avg_h": round(avg_h, 3),
         "avg_a": round(avg_a, 3),
         "teams": sorted(ratings.keys()),
@@ -252,9 +291,8 @@ def main():
     docs = root / "docs"
     fdocs = docs / "football"
     fdocs.mkdir(parents=True, exist_ok=True)
-    payload = {"sport": "football", "title": "Football Model Sheet", "leagues": leagues}
-    payload_str = json.dumps(payload, indent=2)
-    (fdocs / "data.json").write_text(payload_str, encoding="utf-8")
+    payload = {"sport": "football", "title": "Football Sheet", "leagues": leagues}
+    (fdocs / "data.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     safe_json = json.dumps(payload).replace("</", "<\\/")
     (fdocs / "index.html").write_text(FOOTBALL_TEMPLATE.replace("__DATA_JSON__", safe_json), encoding="utf-8")
     (docs / ".nojekyll").write_text("", encoding="utf-8")
