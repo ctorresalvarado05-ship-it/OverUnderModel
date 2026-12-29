@@ -367,8 +367,8 @@ if model_mode == "Basketball":
         hr = lg["ratings"][home]
         ar = lg["ratings"][away]
         pace_factor = ((hr["pace"] + ar["pace"]) - lg["avg_pace"]) / 100.0
-        h_pts = pace_factor * (hr["ortg"] + ar["drtg"]) + HOME_COURT_ADJ
-        a_pts = pace_factor * (ar["ortg"] + hr["drtg"]) - HOME_COURT_ADJ
+        h_pts = pace_factor * (hr["ortg"] + ar["drtg"] - lg["avg_ortg"]) + HOME_COURT_ADJ
+        a_pts = pace_factor * (ar["ortg"] + hr["drtg"] - lg["avg_ortg"]) - HOME_COURT_ADJ
 
         tot = h_pts + a_pts
         sigma = lg["sigma_total"]
