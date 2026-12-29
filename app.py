@@ -188,12 +188,15 @@ def load_football_leagues(root_str: str) -> dict:
     return leagues
 
 
-def load_ratings_csv(path: Path) -> pd.DataFrame:
+def load_ratings_csv(path: Path, is_euro: bool) -> pd.DataFrame:
     df = pd.read_csv(path)
     m = {str(c).lower().strip(): c for c in df.columns}
     c_club = m.get("club") or m.get("team") or m.get("team_name")
     c_gms = m.get("gms") or m.get("gp") or m.get("g") or m.get("games")
-    c_pace = m.get("pace 48") or m.get("pace") or m.get("pace48")
+    if is_euro:
+        c_pace = m.get("pace 40") or m.get("pace40") or m.get("pace_40") or m.get("pace") or m.get("pace 48")
+    else:
+        c_pace = m.get("pace 48") or m.get("pace48") or m.get("pace_48") or m.get("pace")
     c_ortg = m.get("ortg") or m.get("ortg/100") or m.get("off_rtg") or m.get("o_rtg")
     c_drtg = m.get("drtg") or m.get("drtg/100") or m.get("def_rtg") or m.get("d_rtg")
     if not all([c_club, c_pace, c_ortg, c_drtg]):
@@ -201,10 +204,10 @@ def load_ratings_csv(path: Path) -> pd.DataFrame:
     return pd.DataFrame({
         "Club": df[c_club].astype(str).str.strip(),
         "GMS": pd.to_numeric(df[c_gms], errors="coerce").fillna(20.0) if c_gms else 20.0,
-        "PACE 48": pd.to_numeric(df[c_pace], errors="coerce"),
+        "PACE": pd.to_numeric(df[c_pace], errors="coerce"),
         "ORTG": pd.to_numeric(df[c_ortg], errors="coerce"),
         "DRTG": pd.to_numeric(df[c_drtg], errors="coerce"),
-    }).dropna(subset=["PACE 48", "ORTG", "DRTG"])
+    }).dropna(subset=["PACE", "ORTG", "DRTG"])
 
 
 @st.cache_data(show_spinner=False)
@@ -219,32 +222,35 @@ def load_basketball_leagues(root_str: str) -> dict:
         csvs = [p for p in sorted(ld.glob("*.csv")) if "slate" not in p.stem.lower() and "schedule" not in p.stem.lower()]
         if not csvs:
             continue
+        is_euro = "euro" in ld.name.lower()
         try:
-            rdf = load_ratings_csv(csvs[-1])
+            rdf = load_ratings_csv(csvs[-1], is_euro=is_euro)
         except Exception:
             continue
         if rdf.empty:
             continue
-        avg_p = float(rdf["PACE 48"].mean())
+        avg_p = float(rdf["PACE"].mean())
         avg_o = float(rdf["ORTG"].mean())
         avg_d = float(rdf["DRTG"].mean())
         ratings = {}
         for _, r in rdf.iterrows():
             gms = float(r["GMS"])
             ratings[r["Club"]] = {
-                "pace": shrink_val(float(r["PACE 48"]), gms, avg_p, PSEUDO_PACE),
+                "pace": shrink_val(float(r["PACE"]), gms, avg_p, PSEUDO_PACE),
                 "ortg": shrink_val(float(r["ORTG"]), gms, avg_o, PSEUDO_ORTG),
                 "drtg": shrink_val(float(r["DRTG"]), gms, avg_d, PSEUDO_DRTG),
             }
-        is_euro = "euro" in ld.name.lower()
         default_line = 164.0 if is_euro else 228.5
         sigma_total = SIGMA_EUROLEAGUE if is_euro else SIGMA_NBA
+        pace_denom = 40.0 if is_euro else 100.0
         leagues[ld.name] = {
+            "is_euro": is_euro,
             "avg_pace": avg_p,
             "avg_ortg": avg_o,
             "avg_drtg": avg_d,
             "default_line": default_line,
             "sigma_total": sigma_total,
+            "pace_denom": pace_denom,
             "teams": sorted(ratings.keys()),
             "ratings": ratings,
         }
@@ -255,7 +261,7 @@ def sheet_css():
     st.markdown(
         """
         <style>
-        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, .stRadio, button, input, select, label, p, span, div {
+        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, .stRadio, .stPills, button, input, select, label, p, span, div {
             font-family: Arial, Helvetica, sans-serif !important;
         }
         .block-container {
@@ -267,29 +273,6 @@ def sheet_css():
         }
         div[data-testid="stHorizontalBlock"] {
             gap: 0.35rem !important;
-        }
-        div[data-testid="stRadio"] > div {
-            gap: 0.5rem;
-            border-bottom: 1px solid #d1d5db;
-            padding-bottom: 0.35rem;
-        }
-        div[data-testid="stRadio"] label {
-            background: #f3f4f6;
-            border: 1px solid #d1d5db;
-            border-radius: 6px;
-            padding: 0.3rem 0.85rem !important;
-            color: #111827 !important;
-            font-weight: 600 !important;
-            font-size: 0.92rem !important;
-            cursor: pointer;
-        }
-        div[data-testid="stRadio"] label:has(input:checked) {
-            background: #111827 !important;
-            color: #ffffff !important;
-            border-color: #111827 !important;
-        }
-        div[data-testid="stRadio"] label > div:first-child {
-            display: none !important;
         }
         div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
             font-size: 0.78rem !important;
@@ -366,7 +349,10 @@ def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]]) -> s
 sheet_css()
 root_dir = str(Path(__file__).resolve().parent)
 
-model_mode = st.radio("Model", ["Basketball", "Football"], horizontal=True, label_visibility="collapsed")
+if hasattr(st, "pills"):
+    model_mode = st.pills("Model", ["Basketball", "Football"], default="Basketball", label_visibility="collapsed") or "Basketball"
+else:
+    model_mode = st.radio("Model", ["Basketball", "Football"], horizontal=True, label_visibility="collapsed")
 
 if model_mode == "Basketball":
     b_leagues = load_basketball_leagues(root_dir)
@@ -393,13 +379,15 @@ if model_mode == "Basketball":
         hr = lg["ratings"][home]
         ar = lg["ratings"][away]
         pace = (hr["pace"] + ar["pace"]) - lg["avg_pace"]
-        h_pts = (pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
-        a_pts = (pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
+        denom = lg["pace_denom"]
+        h_pts = (pace / denom) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
+        a_pts = (pace / denom) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
         tot = h_pts + a_pts
         sigma = lg["sigma_total"]
         p_over = 1.0 - norm_cdf((line - tot) / sigma)
         p_under = 1.0 - p_over
 
+        pace_lbl = "Pace/40" if lg["is_euro"] else "Pace/100"
         html = (
             "<table class='sheet'>"
             f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
@@ -410,7 +398,7 @@ if model_mode == "Basketball":
                 (f"O/U {line:.1f}", "Over", p_over, "Under", p_under),
             ])
             + "</table>"
-            f"<div class='compact-meta'>Total: {tot:.1f} · SD: {sigma:.0f}</div>"
+            f"<div class='compact-meta'>Total: {tot:.1f} · {pace_lbl} · SD: {sigma:.0f}</div>"
         )
         st.markdown(html, unsafe_allow_html=True)
 
