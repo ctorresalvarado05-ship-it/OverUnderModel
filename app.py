@@ -1,0 +1,367 @@
+import math
+import re
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="Model Sheet", layout="centered")
+
+DECAY_HALF_LIFE_DAYS = 45.0
+FORM_BLEND_WEIGHT = 0.35
+PSEUDO_GAMES = 4.0
+RHO = -0.13
+
+PSEUDO_PACE, PSEUDO_ORTG, PSEUDO_DRTG = 3.0, 5.0, 8.0
+HOME_COURT_ADJ, SIGMA_TOTAL = 3.5, 17.5
+
+HOME_COLS = ["home_team_name", "home_team", "home", "team_a"]
+AWAY_COLS = ["away_team_name", "away_team", "away", "team_b"]
+HG_COLS = ["home_team_goal_count", "home_goal_count", "home_goals", "fthg", "hg", "goals_home"]
+AG_COLS = ["away_team_goal_count", "away_goal_count", "away_goals", "ftag", "ag", "goals_away"]
+DATE_COLS = ["timestamp", "date_unix", "date_gmt", "date", "match_date", "datetime"]
+STATUS_COLS = ["status", "match_status", "state"]
+COMPLETED = {"complete", "completed", "final", "ft", "finished", "aet", "pen"}
+
+
+def pick_col(df: pd.DataFrame, cands: list[str], req: bool = True):
+    low = {str(c).lower().strip(): c for c in df.columns}
+    for c in cands:
+        if c in low:
+            return low[c]
+    if req:
+        raise ValueError(f"Missing column. Tried {cands}. Found: {list(df.columns)}")
+    return None
+
+
+def parse_dates(s: pd.Series) -> pd.Series:
+    num = pd.to_numeric(s, errors="coerce")
+    if num.notna().sum() > 0 and (num.notna().sum() / max(int(s.notna().sum()), 1)) > 0.8:
+        unit = "ms" if float(num.max()) > 1e11 else "s"
+        return pd.to_datetime(num, unit=unit, utc=True, errors="coerce")
+    return pd.to_datetime(s, utc=True, errors="coerce")
+
+
+def shrink_val(v: float, n: float, prior: float, pseudo: float) -> float:
+    return prior if (n + pseudo) <= 0 else (n * v + pseudo * prior) / (n + pseudo)
+
+
+def dec_odds(p: float) -> str:
+    return f"{1.0 / p:.2f}" if p > 0.001 else "-"
+
+
+def am_odds(p: float) -> str:
+    if p <= 0.001 or p >= 0.999:
+        return "-"
+    if p >= 0.5:
+        return str(-int(round(p / (1.0 - p) * 100)))
+    return "+" + str(int(round((1.0 - p) / p * 100)))
+
+
+def heat_bg(p: float) -> str:
+    if p >= 0.70:
+        return "#43a047"
+    if p >= 0.55:
+        return "#a5d6a7"
+    if p >= 0.45:
+        return "#f3f4f6"
+    if p >= 0.30:
+        return "#f4a28c"
+    return "#e57373"
+
+
+def norm_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def poisson_pmf(k: int, lam: float) -> float:
+    return math.exp(-lam) * (lam ** k) / math.factorial(k)
+
+
+def dc_tau(x: int, y: int, lh: float, la: float, rho: float = RHO) -> float:
+    if x == 0 and y == 0:
+        return max(0.0, 1.0 - lh * la * rho)
+    if x == 0 and y == 1:
+        return max(0.0, 1.0 + lh * rho)
+    if x == 1 and y == 0:
+        return max(0.0, 1.0 + la * rho)
+    if x == 1 and y == 1:
+        return max(0.0, 1.0 - rho)
+    return 1.0
+
+
+@st.cache_data(show_spinner=False)
+def load_football_leagues(root_str: str) -> dict:
+    src = Path(root_str) / "data" / "football"
+    if not src.exists():
+        src = Path(root_str) / "data" / "footystats"
+    if not src.exists():
+        return {}
+
+    leagues = {}
+    for p in sorted(src.rglob("*.csv")):
+        if not p.is_file():
+            continue
+        try:
+            df = pd.read_csv(p)
+            ch, ca = pick_col(df, HOME_COLS), pick_col(df, AWAY_COLS)
+            chg, cag = pick_col(df, HG_COLS), pick_col(df, AG_COLS)
+            cd, cs = pick_col(df, DATE_COLS), pick_col(df, STATUS_COLS, False)
+        except Exception:
+            continue
+
+        df["home_team"] = df[ch].astype(str).str.strip()
+        df["away_team"] = df[ca].astype(str).str.strip()
+        df["match_dt"] = parse_dates(df[cd])
+        df["hg"] = pd.to_numeric(df[chg], errors="coerce")
+        df["ag"] = pd.to_numeric(df[cag], errors="coerce")
+        has_s = df["hg"].notna() & df["ag"].notna()
+        played = (
+            df[df[cs].astype(str).str.lower().str.strip().isin(COMPLETED) & has_s].copy()
+            if cs
+            else df[has_s].copy()
+        )
+        if played.empty:
+            continue
+
+        avg_h = max(float(played["hg"].mean()), 0.2)
+        avg_a = max(float(played["ag"].mean()), 0.2)
+        avg_all = max((avg_h + avg_a) / 2.0, 0.2)
+        vd = played["match_dt"].dropna()
+        ref = vd.max() if not vd.empty else pd.Timestamp.now(tz="UTC")
+        dr = math.log(2.0) / DECAY_HALF_LIFE_DAYS
+
+        recs = []
+        for _, r in played.iterrows():
+            days = max(0.0, (ref - r["match_dt"]).total_seconds() / 86400.0) if pd.notna(r["match_dt"]) else 30.0
+            w = math.exp(-dr * days)
+            recs.append((r["home_team"], "H", float(r["hg"]), float(r["ag"]), w))
+            recs.append((r["away_team"], "A", float(r["ag"]), float(r["hg"]), w))
+        tm = pd.DataFrame(recs, columns=["club", "venue", "gf", "ga", "w"])
+
+        ratings = {}
+        for club in sorted(tm["club"].unique()):
+            sub = tm[tm["club"] == club]
+            sh, sa = sub[sub["venue"] == "H"], sub[sub["venue"] == "A"]
+            ga_n, wa = float(len(sub)), float(sub["w"].sum())
+            oa = shrink_val(float(sub["gf"].sum()), ga_n, avg_all, PSEUDO_GAMES) / avg_all
+            od = shrink_val(float(sub["ga"].sum()), ga_n, avg_all, PSEUDO_GAMES) / avg_all
+            fa = shrink_val(float((sub["gf"] * sub["w"]).sum()), wa, avg_all, PSEUDO_GAMES) / avg_all
+            fd = shrink_val(float((sub["ga"] * sub["w"]).sum()), wa, avg_all, PSEUDO_GAMES) / avg_all
+            ha = shrink_val(float(sh["gf"].sum()), float(len(sh)), avg_h, PSEUDO_GAMES) / avg_h if len(sh) else oa
+            hd = shrink_val(float(sh["ga"].sum()), float(len(sh)), avg_a, PSEUDO_GAMES) / avg_a if len(sh) else od
+            aa = shrink_val(float(sa["gf"].sum()), float(len(sa)), avg_a, PSEUDO_GAMES) / avg_a if len(sa) else oa
+            ad = shrink_val(float(sa["ga"].sum()), float(len(sa)), avg_h, PSEUDO_GAMES) / avg_h if len(sa) else od
+            ratings[club] = {
+                "h_att": (1 - FORM_BLEND_WEIGHT) * ha + FORM_BLEND_WEIGHT * fa,
+                "h_def": (1 - FORM_BLEND_WEIGHT) * hd + FORM_BLEND_WEIGHT * fd,
+                "a_att": (1 - FORM_BLEND_WEIGHT) * aa + FORM_BLEND_WEIGHT * fa,
+                "a_def": (1 - FORM_BLEND_WEIGHT) * ad + FORM_BLEND_WEIGHT * fd,
+            }
+
+        title = p.parent.name if p.parent != src else re.sub(r"[-_]+", " ", p.stem).title()
+        leagues[title] = {"avg_h": avg_h, "avg_a": avg_a, "teams": sorted(ratings.keys()), "ratings": ratings}
+    return leagues
+
+
+def load_ratings_csv(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path)
+    m = {str(c).lower().strip(): c for c in df.columns}
+    c_club = m.get("club") or m.get("team") or m.get("team_name")
+    c_gms = m.get("gms") or m.get("gp") or m.get("g") or m.get("games")
+    c_pace = m.get("pace 48") or m.get("pace") or m.get("pace48")
+    c_ortg = m.get("ortg") or m.get("ortg/100") or m.get("off_rtg") or m.get("o_rtg")
+    c_drtg = m.get("drtg") or m.get("drtg/100") or m.get("def_rtg") or m.get("d_rtg")
+    if not all([c_club, c_pace, c_ortg, c_drtg]):
+        raise ValueError("Missing columns")
+    return pd.DataFrame({
+        "Club": df[c_club].astype(str).str.strip(),
+        "GMS": pd.to_numeric(df[c_gms], errors="coerce").fillna(20.0) if c_gms else 20.0,
+        "PACE 48": pd.to_numeric(df[c_pace], errors="coerce"),
+        "ORTG": pd.to_numeric(df[c_ortg], errors="coerce"),
+        "DRTG": pd.to_numeric(df[c_drtg], errors="coerce"),
+    }).dropna(subset=["PACE 48", "ORTG", "DRTG"])
+
+
+@st.cache_data(show_spinner=False)
+def load_basketball_leagues(root_str: str) -> dict:
+    src = Path(root_str) / "data" / "basketball"
+    if not src.exists():
+        return {}
+    leagues = {}
+    for ld in sorted(src.iterdir()):
+        if not ld.is_dir():
+            continue
+        csvs = [p for p in sorted(ld.glob("*.csv")) if "slate" not in p.stem.lower() and "schedule" not in p.stem.lower()]
+        if not csvs:
+            continue
+        try:
+            rdf = load_ratings_csv(csvs[-1])
+        except Exception:
+            continue
+        if rdf.empty:
+            continue
+        avg_p = float(rdf["PACE 48"].mean())
+        avg_o = float(rdf["ORTG"].mean())
+        avg_d = float(rdf["DRTG"].mean())
+        ratings = {}
+        for _, r in rdf.iterrows():
+            gms = float(r["GMS"])
+            ratings[r["Club"]] = {
+                "pace": shrink_val(float(r["PACE 48"]), gms, avg_p, PSEUDO_PACE),
+                "ortg": shrink_val(float(r["ORTG"]), gms, avg_o, PSEUDO_ORTG),
+                "drtg": shrink_val(float(r["DRTG"]), gms, avg_d, PSEUDO_DRTG),
+            }
+        default_line = 164.0 if "euro" in ld.name.lower() else 228.5
+        leagues[ld.name] = {
+            "avg_pace": avg_p,
+            "avg_ortg": avg_o,
+            "avg_drtg": avg_d,
+            "default_line": default_line,
+            "teams": sorted(ratings.keys()),
+            "ratings": ratings,
+        }
+    return leagues
+
+
+def sheet_css():
+    st.markdown(
+        """
+        <style>
+        .sheet-wrap { overflow-x: auto; }
+        table.sheet { width: 100%; min-width: 500px; border-collapse: collapse; font-size: 15px; }
+        table.sheet td { border: 1px solid #e5e7eb; padding: 9px 12px; }
+        .spacer td { border: none; height: 10px; padding: 0; background: transparent; }
+        .team-lbl { background: #f3f4f6; font-weight: 600; width: 28%; }
+        .h-cell { background: #dbeafe; font-weight: 700; }
+        .a-cell { background: #ede9fe; font-weight: 700; }
+        .hdr-cell { background: #e5e7eb; font-weight: 700; }
+        .mkt-cell { background: #e5e7eb; width: 24%; }
+        .side-cell { background: #e5e7eb; width: 16%; }
+        .odds-cell { background: #e5e7eb; font-variant-numeric: tabular-nums; width: 12%; }
+        .pct-cell { font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; color: #111827; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]]) -> str:
+    out = []
+    for mkt, s1, p1, s2, p2 in rows_spec:
+        out.append(
+            f"<tr><td class='mkt-cell' rowspan='2'>{mkt}</td>"
+            f"<td class='side-cell'>{s1}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p1)}'>{p1*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p1)}</td>"
+            f"<td class='odds-cell'>{am_odds(p1)}</td></tr>"
+            f"<tr><td class='side-cell'>{s2}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p2)}'>{p2*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p2)}</td>"
+            f"<td class='odds-cell'>{am_odds(p2)}</td></tr>"
+            f"<tr class='spacer'><td colspan='5'></td></tr>"
+        )
+    return "".join(out)
+
+
+sheet_css()
+root_dir = str(Path(__file__).resolve().parent)
+
+tab_bball, tab_fball = st.tabs(["Basketball", "Football"])
+
+with tab_bball:
+    b_leagues = load_basketball_leagues(root_dir)
+    if not b_leagues:
+        st.info("No basketball stats CSVs found under data/basketball/.")
+    else:
+        b_league = st.selectbox("League", list(b_leagues.keys()), key="b_league")
+        lg = b_leagues[b_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home Team", lg["teams"], index=0, key="b_home")
+        away = c2.selectbox("Away Team", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="b_away")
+
+        line_key = f"b_line_{b_league}"
+        if line_key not in st.session_state:
+            st.session_state[line_key] = float(lg["default_line"])
+
+        lc1, lc2, lc3 = st.columns([1, 2, 1])
+        if lc1.button("-0.5", width="stretch", key="b_minus"):
+            st.session_state[line_key] = round(st.session_state[line_key] - 0.5, 1)
+        line = lc2.number_input("Point Line", step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
+        if lc3.button("+0.5", width="stretch", key="b_plus"):
+            st.session_state[line_key] = round(st.session_state[line_key] + 0.5, 1)
+
+        hr = lg["ratings"][home]
+        ar = lg["ratings"][away]
+        pace = (hr["pace"] + ar["pace"]) - lg["avg_pace"]
+        h_pts = (pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
+        a_pts = (pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
+        tot = h_pts + a_pts
+        p_over = 1.0 - norm_cdf((line - tot) / SIGMA_TOTAL)
+        p_under = 1.0 - p_over
+
+        html = (
+            "<div class='sheet-wrap'><table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Points</td><td class='h-cell' colspan='3'>{h_pts:.1f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away Points</td><td class='a-cell' colspan='3'>{a_pts:.1f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            + render_market_rows([
+                ("Total O/U", "Over", p_over, "Under", p_under),
+            ])
+            + "</table></div>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
+        st.caption(f"Projected Total: {tot:.1f} · Line: {line:.1f}")
+
+with tab_fball:
+    f_leagues = load_football_leagues(root_dir)
+    if not f_leagues:
+        st.info("No football CSVs found under data/football/.")
+    else:
+        f_league = st.selectbox("League", list(f_leagues.keys()), key="f_league")
+        lg = f_leagues[f_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home Team", lg["teams"], index=0, key="f_home")
+        away = c2.selectbox("Away Team", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="f_away")
+
+        rh = lg["ratings"][home]
+        ra = lg["ratings"][away]
+        lh = max(0.15, lg["avg_h"] * rh["h_att"] * ra["a_def"])
+        la = max(0.15, lg["avg_a"] * ra["a_att"] * rh["h_def"])
+
+        max_g = 9
+        hp = [poisson_pmf(i, lh) for i in range(max_g + 1)]
+        ap = [poisson_pmf(j, la) for j in range(max_g + 1)]
+        tot_p = o25 = o35 = btts = 0.0
+        for i in range(max_g + 1):
+            for j in range(max_g + 1):
+                v = hp[i] * ap[j] * dc_tau(i, j, lh, la)
+                tot_p += v
+                if i + j >= 3:
+                    o25 += v
+                if i + j >= 4:
+                    o35 += v
+                if i > 0 and j > 0:
+                    btts += v
+        if tot_p > 0:
+            o25 /= tot_p
+            o35 /= tot_p
+            btts /= tot_p
+
+        html = (
+            "<div class='sheet-wrap'><table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-cell' colspan='3'>{lh:.2f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-cell' colspan='3'>{la:.2f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            "<tr><td class='hdr-cell' colspan='5'>Odds</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            + render_market_rows([
+                ("Total O/U 2.5", "Over", o25, "Under", 1.0 - o25),
+                ("Total O/U 3.5", "Over", o35, "Under", 1.0 - o35),
+                ("BTTS", "Yes", btts, "No", 1.0 - btts),
+            ])
+            + "</table></div>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
