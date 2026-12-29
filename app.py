@@ -13,7 +13,9 @@ PSEUDO_GAMES = 4.0
 RHO = -0.13
 
 PSEUDO_PACE, PSEUDO_ORTG, PSEUDO_DRTG = 3.0, 5.0, 8.0
-HOME_COURT_ADJ, SIGMA_TOTAL = 3.5, 17.5
+HOME_COURT_ADJ = 3.5
+SIGMA_NBA = 19.0
+SIGMA_EUROLEAGUE = 16.0
 
 HOME_COLS = ["home_team_name", "home_team", "home", "team_a"]
 AWAY_COLS = ["away_team_name", "away_team", "away", "team_b"]
@@ -40,6 +42,12 @@ def parse_dates(s: pd.Series) -> pd.Series:
         unit = "ms" if float(num.max()) > 1e11 else "s"
         return pd.to_datetime(num, unit=unit, utc=True, errors="coerce")
     return pd.to_datetime(s, utc=True, errors="coerce")
+
+
+def shrink_rate(rate: float, n: float, prior: float, pseudo: float) -> float:
+    if n <= 0:
+        return prior
+    return prior if (n + pseudo) <= 0 else (n * rate + pseudo * prior) / (n + pseudo)
 
 
 def shrink_val(v: float, n: float, prior: float, pseudo: float) -> float:
@@ -143,20 +151,36 @@ def load_football_leagues(root_str: str) -> dict:
         for club in sorted(tm["club"].unique()):
             sub = tm[tm["club"] == club]
             sh, sa = sub[sub["venue"] == "H"], sub[sub["venue"] == "A"]
-            ga_n, wa = float(len(sub)), float(sub["w"].sum())
-            oa = shrink_val(float(sub["gf"].sum()), ga_n, avg_all, PSEUDO_GAMES) / avg_all
-            od = shrink_val(float(sub["ga"].sum()), ga_n, avg_all, PSEUDO_GAMES) / avg_all
-            fa = shrink_val(float((sub["gf"] * sub["w"]).sum()), wa, avg_all, PSEUDO_GAMES) / avg_all
-            fd = shrink_val(float((sub["ga"] * sub["w"]).sum()), wa, avg_all, PSEUDO_GAMES) / avg_all
-            ha = shrink_val(float(sh["gf"].sum()), float(len(sh)), avg_h, PSEUDO_GAMES) / avg_h if len(sh) else oa
-            hd = shrink_val(float(sh["ga"].sum()), float(len(sh)), avg_a, PSEUDO_GAMES) / avg_a if len(sh) else od
-            aa = shrink_val(float(sa["gf"].sum()), float(len(sa)), avg_a, PSEUDO_GAMES) / avg_a if len(sa) else oa
-            ad = shrink_val(float(sa["ga"].sum()), float(len(sa)), avg_h, PSEUDO_GAMES) / avg_h if len(sa) else od
+            n_all = float(len(sub))
+            w_all = float(sub["w"].sum())
+
+            gf_rate = float(sub["gf"].mean()) if n_all > 0 else avg_all
+            ga_rate = float(sub["ga"].mean()) if n_all > 0 else avg_all
+            w_gf_rate = float((sub["gf"] * sub["w"]).sum()) / w_all if w_all > 0 else gf_rate
+            w_ga_rate = float((sub["ga"] * sub["w"]).sum()) / w_all if w_all > 0 else ga_rate
+
+            oa = shrink_rate(gf_rate, n_all, avg_all, PSEUDO_GAMES) / avg_all
+            od = shrink_rate(ga_rate, n_all, avg_all, PSEUDO_GAMES) / avg_all
+            fa = shrink_rate(w_gf_rate, w_all, avg_all, PSEUDO_GAMES) / avg_all
+            fd = shrink_rate(w_ga_rate, w_all, avg_all, PSEUDO_GAMES) / avg_all
+
+            if len(sh) > 0:
+                ha = shrink_rate(float(sh["gf"].mean()), float(len(sh)), avg_h, PSEUDO_GAMES) / avg_h
+                hd = shrink_rate(float(sh["ga"].mean()), float(len(sh)), avg_a, PSEUDO_GAMES) / avg_a
+            else:
+                ha, hd = oa, od
+
+            if len(sa) > 0:
+                aa = shrink_rate(float(sa["gf"].mean()), float(len(sa)), avg_a, PSEUDO_GAMES) / avg_a
+                ad = shrink_rate(float(sa["ga"].mean()), float(len(sa)), avg_h, PSEUDO_GAMES) / avg_h
+            else:
+                aa, ad = oa, od
+
             ratings[club] = {
-                "h_att": (1 - FORM_BLEND_WEIGHT) * ha + FORM_BLEND_WEIGHT * fa,
-                "h_def": (1 - FORM_BLEND_WEIGHT) * hd + FORM_BLEND_WEIGHT * fd,
-                "a_att": (1 - FORM_BLEND_WEIGHT) * aa + FORM_BLEND_WEIGHT * fa,
-                "a_def": (1 - FORM_BLEND_WEIGHT) * ad + FORM_BLEND_WEIGHT * fd,
+                "h_att": (1.0 - FORM_BLEND_WEIGHT) * ha + FORM_BLEND_WEIGHT * fa,
+                "h_def": (1.0 - FORM_BLEND_WEIGHT) * hd + FORM_BLEND_WEIGHT * fd,
+                "a_att": (1.0 - FORM_BLEND_WEIGHT) * aa + FORM_BLEND_WEIGHT * fa,
+                "a_def": (1.0 - FORM_BLEND_WEIGHT) * ad + FORM_BLEND_WEIGHT * fd,
             }
 
         title = p.parent.name if p.parent != src else re.sub(r"[-_]+", " ", p.stem).title()
@@ -212,12 +236,15 @@ def load_basketball_leagues(root_str: str) -> dict:
                 "ortg": shrink_val(float(r["ORTG"]), gms, avg_o, PSEUDO_ORTG),
                 "drtg": shrink_val(float(r["DRTG"]), gms, avg_d, PSEUDO_DRTG),
             }
-        default_line = 164.0 if "euro" in ld.name.lower() else 228.5
+        is_euro = "euro" in ld.name.lower()
+        default_line = 164.0 if is_euro else 228.5
+        sigma_total = SIGMA_EUROLEAGUE if is_euro else SIGMA_NBA
         leagues[ld.name] = {
             "avg_pace": avg_p,
             "avg_ortg": avg_o,
             "avg_drtg": avg_d,
             "default_line": default_line,
+            "sigma_total": sigma_total,
             "teams": sorted(ratings.keys()),
             "ratings": ratings,
         }
@@ -228,8 +255,11 @@ def sheet_css():
     st.markdown(
         """
         <style>
+        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
+            font-family: "Times New Roman", Times, serif !important;
+        }
         .sheet-wrap { overflow-x: auto; }
-        table.sheet { width: 100%; min-width: 500px; border-collapse: collapse; font-size: 15px; }
+        table.sheet { width: 100%; min-width: 500px; border-collapse: collapse; font-size: 16px; font-family: "Times New Roman", Times, serif; }
         table.sheet td { border: 1px solid #e5e7eb; padding: 9px 12px; }
         .spacer td { border: none; height: 10px; padding: 0; background: transparent; }
         .team-lbl { background: #f3f4f6; font-weight: 600; width: 28%; }
@@ -297,7 +327,8 @@ with tab_bball:
         h_pts = (pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
         a_pts = (pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
         tot = h_pts + a_pts
-        p_over = 1.0 - norm_cdf((line - tot) / SIGMA_TOTAL)
+        sigma = lg["sigma_total"]
+        p_over = 1.0 - norm_cdf((line - tot) / sigma)
         p_under = 1.0 - p_over
 
         html = (
@@ -312,7 +343,7 @@ with tab_bball:
             + "</table></div>"
         )
         st.markdown(html, unsafe_allow_html=True)
-        st.caption(f"Projected Total: {tot:.1f} · Line: {line:.1f}")
+        st.caption(f"Projected Total: {tot:.1f} · Line: {line:.1f} · SD: {sigma:.0f}")
 
 with tab_fball:
     f_leagues = load_football_leagues(root_dir)
