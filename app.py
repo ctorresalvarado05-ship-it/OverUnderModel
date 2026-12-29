@@ -16,6 +16,7 @@ PSEUDO_PACE, PSEUDO_ORTG, PSEUDO_DRTG = 3.0, 5.0, 8.0
 HOME_COURT_ADJ = 3.5
 SIGMA_NBA = 19.0
 SIGMA_EUROLEAGUE = 16.0
+NRTG_BLEND = 0.10
 
 HOME_COLS = ["home_team_name", "home_team", "home", "team_a"]
 AWAY_COLS = ["away_team_name", "away_team", "away", "team_b"]
@@ -194,11 +195,12 @@ def load_ratings_csv(path: Path, is_euro: bool) -> pd.DataFrame:
     c_club = m.get("club") or m.get("team") or m.get("team_name")
     c_gms = m.get("gms") or m.get("gp") or m.get("g") or m.get("games")
     if is_euro:
-        c_pace = m.get("pace 40") or m.get("pace40") or m.get("pace_40") or m.get("pace") or m.get("pace 48")
+        c_pace = m.get("pace/40") or m.get("pace 40") or m.get("pace40") or m.get("pace_40") or m.get("pace")
     else:
         c_pace = m.get("pace 48") or m.get("pace48") or m.get("pace_48") or m.get("pace")
     c_ortg = m.get("ortg") or m.get("ortg/100") or m.get("off_rtg") or m.get("o_rtg")
     c_drtg = m.get("drtg") or m.get("drtg/100") or m.get("def_rtg") or m.get("d_rtg")
+    c_nrtg = m.get("nrtg") or m.get("net_rtg")
     if not all([c_club, c_pace, c_ortg, c_drtg]):
         raise ValueError("Missing columns")
     return pd.DataFrame({
@@ -207,6 +209,7 @@ def load_ratings_csv(path: Path, is_euro: bool) -> pd.DataFrame:
         "PACE": pd.to_numeric(df[c_pace], errors="coerce"),
         "ORTG": pd.to_numeric(df[c_ortg], errors="coerce"),
         "DRTG": pd.to_numeric(df[c_drtg], errors="coerce"),
+        "NRTG": pd.to_numeric(df[c_nrtg], errors="coerce").fillna(0.0) if c_nrtg else 0.0,
     }).dropna(subset=["PACE", "ORTG", "DRTG"])
 
 
@@ -239,10 +242,10 @@ def load_basketball_leagues(root_str: str) -> dict:
                 "pace": shrink_val(float(r["PACE"]), gms, avg_p, PSEUDO_PACE),
                 "ortg": shrink_val(float(r["ORTG"]), gms, avg_o, PSEUDO_ORTG),
                 "drtg": shrink_val(float(r["DRTG"]), gms, avg_d, PSEUDO_DRTG),
+                "nrtg": float(r["NRTG"]),
             }
         default_line = 164.0 if is_euro else 228.5
         sigma_total = SIGMA_EUROLEAGUE if is_euro else SIGMA_NBA
-        pace_denom = 40.0 if is_euro else 100.0
         leagues[ld.name] = {
             "is_euro": is_euro,
             "avg_pace": avg_p,
@@ -250,7 +253,6 @@ def load_basketball_leagues(root_str: str) -> dict:
             "avg_drtg": avg_d,
             "default_line": default_line,
             "sigma_total": sigma_total,
-            "pace_denom": pace_denom,
             "teams": sorted(ratings.keys()),
             "ratings": ratings,
         }
@@ -261,19 +263,15 @@ def sheet_css():
     st.markdown(
         """
         <style>
-        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, .stRadio, .stPills, button, input, select, label, p, span, div {
+        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
             font-family: Arial, Helvetica, sans-serif !important;
         }
         .block-container {
             max-width: 520px !important;
             padding: 0.65rem 0.65rem 1.5rem 0.65rem !important;
         }
-        div[data-testid="stVerticalBlock"] > div {
-            gap: 0.35rem;
-        }
-        div[data-testid="stHorizontalBlock"] {
-            gap: 0.35rem !important;
-        }
+        div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
+        div[data-testid="stHorizontalBlock"] { gap: 0.35rem !important; }
         div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
             font-size: 0.78rem !important;
             margin-bottom: -0.25rem !important;
@@ -301,12 +299,7 @@ def sheet_css():
             overflow-wrap: anywhere;
             vertical-align: middle;
         }
-        .spacer td {
-            border: none;
-            height: 5px;
-            padding: 0;
-            background: transparent;
-        }
+        .spacer td { border: none; height: 5px; padding: 0; background: transparent; }
         .team-lbl { background: #f3f4f6; font-weight: 600; width: 30%; }
         .h-cell { background: #dbeafe; font-weight: 700; width: 22%; }
         .h-val { background: #dbeafe; font-weight: 700; text-align: right; }
@@ -349,10 +342,7 @@ def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]]) -> s
 sheet_css()
 root_dir = str(Path(__file__).resolve().parent)
 
-if hasattr(st, "pills"):
-    model_mode = st.pills("Model", ["Basketball", "Football"], default="Basketball", label_visibility="collapsed") or "Basketball"
-else:
-    model_mode = st.radio("Model", ["Basketball", "Football"], horizontal=True, label_visibility="collapsed")
+model_mode = st.selectbox("Model", ["Basketball", "Football"], key="model_mode")
 
 if model_mode == "Basketball":
     b_leagues = load_basketball_leagues(root_dir)
@@ -379,15 +369,20 @@ if model_mode == "Basketball":
         hr = lg["ratings"][home]
         ar = lg["ratings"][away]
         pace = (hr["pace"] + ar["pace"]) - lg["avg_pace"]
-        denom = lg["pace_denom"]
-        h_pts = (pace / denom) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
-        a_pts = (pace / denom) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
+        if lg["is_euro"]:
+            h_pts = ((pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"])) + HOME_COURT_ADJ + (NRTG_BLEND * hr["nrtg"])
+            a_pts = ((pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"])) - HOME_COURT_ADJ + (NRTG_BLEND * ar["nrtg"])
+            pace_lbl = "Pace/40 (÷100 calc)"
+        else:
+            h_pts = (pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
+            a_pts = (pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
+            pace_lbl = "Pace/100"
+
         tot = h_pts + a_pts
         sigma = lg["sigma_total"]
         p_over = 1.0 - norm_cdf((line - tot) / sigma)
         p_under = 1.0 - p_over
 
-        pace_lbl = "Pace/40" if lg["is_euro"] else "Pace/100"
         html = (
             "<table class='sheet'>"
             f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
