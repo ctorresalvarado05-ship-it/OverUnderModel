@@ -256,11 +256,11 @@ def sheet_css():
         """
         <style>
         html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
-            font-family: "Times New Roman", Times, serif !important;
+            font-family: Arial, Helvetica, sans-serif !important;
         }
         .block-container {
             max-width: 520px !important;
-            padding: 0.75rem 0.65rem 1.5rem 0.65rem !important;
+            padding: 0.65rem 0.65rem 1.5rem 0.65rem !important;
         }
         div[data-testid="stVerticalBlock"] > div {
             gap: 0.35rem;
@@ -269,11 +269,28 @@ def sheet_css():
             gap: 0.35rem !important;
         }
         .stTabs [data-baseweb="tab-list"] {
-            gap: 0.25rem;
+            gap: 0.5rem;
+            border-bottom: 1px solid #d1d5db;
         }
         .stTabs [data-baseweb="tab"] {
-            padding: 0.35rem 0.75rem;
+            padding: 0.45rem 0.9rem;
             font-size: 0.95rem;
+            font-weight: 600;
+            color: #374151 !important;
+        }
+        .stTabs [data-baseweb="tab"] p,
+        .stTabs [data-baseweb="tab"] span,
+        .stTabs [data-baseweb="tab"] div {
+            color: #374151 !important;
+            opacity: 1 !important;
+        }
+        .stTabs [aria-selected="true"] {
+            color: #111827 !important;
+        }
+        .stTabs [aria-selected="true"] p,
+        .stTabs [aria-selected="true"] span,
+        .stTabs [aria-selected="true"] div {
+            color: #111827 !important;
         }
         div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
             font-size: 0.78rem !important;
@@ -294,7 +311,7 @@ def sheet_css():
             border-collapse: collapse;
             font-size: 14px;
             line-height: 1.2;
-            font-family: "Times New Roman", Times, serif;
+            font-family: Arial, Helvetica, sans-serif;
         }
         table.sheet td {
             border: 1px solid #d1d5db;
