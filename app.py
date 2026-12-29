@@ -258,18 +258,71 @@ def sheet_css():
         html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
             font-family: "Times New Roman", Times, serif !important;
         }
-        .sheet-wrap { overflow-x: auto; }
-        table.sheet { width: 100%; min-width: 500px; border-collapse: collapse; font-size: 16px; font-family: "Times New Roman", Times, serif; }
-        table.sheet td { border: 1px solid #e5e7eb; padding: 9px 12px; }
-        .spacer td { border: none; height: 10px; padding: 0; background: transparent; }
-        .team-lbl { background: #f3f4f6; font-weight: 600; width: 28%; }
-        .h-cell { background: #dbeafe; font-weight: 700; }
-        .a-cell { background: #ede9fe; font-weight: 700; }
-        .hdr-cell { background: #e5e7eb; font-weight: 700; }
-        .mkt-cell { background: #e5e7eb; width: 24%; }
+        .block-container {
+            max-width: 520px !important;
+            padding: 0.75rem 0.65rem 1.5rem 0.65rem !important;
+        }
+        div[data-testid="stVerticalBlock"] > div {
+            gap: 0.35rem;
+        }
+        div[data-testid="stHorizontalBlock"] {
+            gap: 0.35rem !important;
+        }
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 0.25rem;
+        }
+        .stTabs [data-baseweb="tab"] {
+            padding: 0.35rem 0.75rem;
+            font-size: 0.95rem;
+        }
+        div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
+            font-size: 0.78rem !important;
+            margin-bottom: -0.25rem !important;
+        }
+        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {
+            min-height: 2.15rem !important;
+            font-size: 0.92rem !important;
+        }
+        .stButton > button {
+            min-height: 2.15rem !important;
+            padding: 0.2rem 0.4rem !important;
+            font-size: 0.9rem !important;
+        }
+        table.sheet {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 14px;
+            line-height: 1.2;
+            font-family: "Times New Roman", Times, serif;
+        }
+        table.sheet td {
+            border: 1px solid #d1d5db;
+            padding: 6px 7px;
+            overflow-wrap: anywhere;
+            vertical-align: middle;
+        }
+        .spacer td {
+            border: none;
+            height: 5px;
+            padding: 0;
+            background: transparent;
+        }
+        .team-lbl { background: #f3f4f6; font-weight: 600; width: 30%; }
+        .h-cell { background: #dbeafe; font-weight: 700; width: 22%; }
+        .h-val { background: #dbeafe; font-weight: 700; text-align: right; }
+        .a-cell { background: #ede9fe; font-weight: 700; width: 22%; }
+        .a-val { background: #ede9fe; font-weight: 700; text-align: right; }
+        .hdr-cell { background: #e5e7eb; font-weight: 700; padding: 5px 7px !important; }
+        .mkt-cell { background: #e5e7eb; width: 26%; font-weight: 600; }
         .side-cell { background: #e5e7eb; width: 16%; }
-        .odds-cell { background: #e5e7eb; font-variant-numeric: tabular-nums; width: 12%; }
-        .pct-cell { font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; color: #111827; }
+        .pct-cell { font-weight: 700; font-variant-numeric: tabular-nums; width: 18%; text-align: right; color: #111827; }
+        .odds-cell { background: #e5e7eb; font-variant-numeric: tabular-nums; width: 20%; text-align: right; }
+        .compact-meta { font-size: 12px; color: #4b5563; margin-top: 3px; text-align: right; }
+        @media (max-width: 480px) {
+            table.sheet { font-size: 13px; }
+            table.sheet td { padding: 5px 5px; }
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -307,8 +360,8 @@ with tab_bball:
         b_league = st.selectbox("League", list(b_leagues.keys()), key="b_league")
         lg = b_leagues[b_league]
         c1, c2 = st.columns(2)
-        home = c1.selectbox("Home Team", lg["teams"], index=0, key="b_home")
-        away = c2.selectbox("Away Team", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="b_away")
+        home = c1.selectbox("Home", lg["teams"], index=0, key="b_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="b_away")
 
         line_key = f"b_line_{b_league}"
         if line_key not in st.session_state:
@@ -317,7 +370,7 @@ with tab_bball:
         lc1, lc2, lc3 = st.columns([1, 2, 1])
         if lc1.button("-0.5", width="stretch", key="b_minus"):
             st.session_state[line_key] = round(st.session_state[line_key] - 0.5, 1)
-        line = lc2.number_input("Point Line", step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
+        line = lc2.number_input("Line", step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
         if lc3.button("+0.5", width="stretch", key="b_plus"):
             st.session_state[line_key] = round(st.session_state[line_key] + 0.5, 1)
 
@@ -332,18 +385,18 @@ with tab_bball:
         p_under = 1.0 - p_over
 
         html = (
-            "<div class='sheet-wrap'><table class='sheet'>"
-            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Points</td><td class='h-cell' colspan='3'>{h_pts:.1f}</td></tr>"
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
-            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away Points</td><td class='a-cell' colspan='3'>{a_pts:.1f}</td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away Pts</td><td class='a-val' colspan='3'>{a_pts:.1f}</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
             + render_market_rows([
-                ("Total O/U", "Over", p_over, "Under", p_under),
+                (f"O/U {line:.1f}", "Over", p_over, "Under", p_under),
             ])
-            + "</table></div>"
+            + "</table>"
+            f"<div class='compact-meta'>Total: {tot:.1f} · SD: {sigma:.0f}</div>"
         )
         st.markdown(html, unsafe_allow_html=True)
-        st.caption(f"Projected Total: {tot:.1f} · Line: {line:.1f} · SD: {sigma:.0f}")
 
 with tab_fball:
     f_leagues = load_football_leagues(root_dir)
@@ -353,8 +406,8 @@ with tab_fball:
         f_league = st.selectbox("League", list(f_leagues.keys()), key="f_league")
         lg = f_leagues[f_league]
         c1, c2 = st.columns(2)
-        home = c1.selectbox("Home Team", lg["teams"], index=0, key="f_home")
-        away = c2.selectbox("Away Team", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="f_away")
+        home = c1.selectbox("Home", lg["teams"], index=0, key="f_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="f_away")
 
         rh = lg["ratings"][home]
         ra = lg["ratings"][away]
@@ -381,18 +434,18 @@ with tab_fball:
             btts /= tot_p
 
         html = (
-            "<div class='sheet-wrap'><table class='sheet'>"
-            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-cell' colspan='3'>{lh:.2f}</td></tr>"
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-val' colspan='3'>{lh:.2f}</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
-            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-cell' colspan='3'>{la:.2f}</td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-val' colspan='3'>{la:.2f}</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
             "<tr><td class='hdr-cell' colspan='5'>Odds</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
             + render_market_rows([
-                ("Total O/U 2.5", "Over", o25, "Under", 1.0 - o25),
-                ("Total O/U 3.5", "Over", o35, "Under", 1.0 - o35),
+                ("O/U 2.5", "Over", o25, "Under", 1.0 - o25),
+                ("O/U 3.5", "Over", o35, "Under", 1.0 - o35),
                 ("BTTS", "Yes", btts, "No", 1.0 - btts),
             ])
-            + "</table></div>"
+            + "</table>"
         )
         st.markdown(html, unsafe_allow_html=True)
