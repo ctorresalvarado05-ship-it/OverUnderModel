@@ -197,7 +197,7 @@ def load_ratings_csv(path: Path, is_euro: bool) -> pd.DataFrame:
     if is_euro:
         c_pace = m.get("pace/40") or m.get("pace 40") or m.get("pace40") or m.get("pace_40") or m.get("pace")
     else:
-        c_pace = m.get("pace 48") or m.get("pace48") or m.get("pace_48") or m.get("pace")
+        c_pace = m.get("pace 48") or m.get("pace/48") or m.get("pace48") or m.get("pace_48") or m.get("pace")
     c_ortg = m.get("ortg") or m.get("ortg/100") or m.get("off_rtg") or m.get("o_rtg")
     c_drtg = m.get("drtg") or m.get("drtg/100") or m.get("def_rtg") or m.get("d_rtg")
     c_nrtg = m.get("nrtg") or m.get("net_rtg")
@@ -246,6 +246,7 @@ def load_basketball_leagues(root_str: str) -> dict:
             }
         default_line = 164.0 if is_euro else 228.5
         sigma_total = SIGMA_EUROLEAGUE if is_euro else SIGMA_NBA
+        pace_denom = 40.0 if is_euro else 48.0
         leagues[ld.name] = {
             "is_euro": is_euro,
             "avg_pace": avg_p,
@@ -253,6 +254,7 @@ def load_basketball_leagues(root_str: str) -> dict:
             "avg_drtg": avg_d,
             "default_line": default_line,
             "sigma_total": sigma_total,
+            "pace_denom": pace_denom,
             "teams": sorted(ratings.keys()),
             "ratings": ratings,
         }
@@ -369,14 +371,15 @@ if model_mode == "Basketball":
         hr = lg["ratings"][home]
         ar = lg["ratings"][away]
         pace = (hr["pace"] + ar["pace"]) - lg["avg_pace"]
+        denom = lg["pace_denom"]
         if lg["is_euro"]:
-            h_pts = ((pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"])) + HOME_COURT_ADJ + (NRTG_BLEND * hr["nrtg"])
-            a_pts = ((pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"])) - HOME_COURT_ADJ + (NRTG_BLEND * ar["nrtg"])
-            pace_lbl = "Pace/40 (÷100 calc)"
+            h_pts = ((pace / denom) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"])) + HOME_COURT_ADJ + (NRTG_BLEND * hr["nrtg"])
+            a_pts = ((pace / denom) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"])) - HOME_COURT_ADJ + (NRTG_BLEND * ar["nrtg"])
+            pace_lbl = "Pace/40"
         else:
-            h_pts = (pace / 100.0) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
-            a_pts = (pace / 100.0) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
-            pace_lbl = "Pace/100"
+            h_pts = (pace / denom) * ((hr["ortg"] + ar["drtg"]) - lg["avg_ortg"]) + HOME_COURT_ADJ
+            a_pts = (pace / denom) * ((ar["ortg"] + hr["drtg"]) - lg["avg_drtg"]) - HOME_COURT_ADJ
+            pace_lbl = "Pace/48"
 
         tot = h_pts + a_pts
         sigma = lg["sigma_total"]
