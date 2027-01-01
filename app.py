@@ -271,3 +271,355 @@ def load_basketball_leagues(root_str: str) -> dict:
             "sigma_total": sigma_total,
             "pace_label": pace_label,
             "teams": sorted(ratings.keys()),
+            "ratings": ratings,
+        }
+    return leagues
+
+
+CSS_TEMPLATE = """
+<style>
+html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
+    font-family: Arial, Helvetica, sans-serif !important;
+    box-sizing: border-box !important;
+}
+[data-testid="stAppViewContainer"] {
+    background: __BG_APP__ !important;
+    color: __TEXT_MAIN__ !important;
+    overflow-x: clip !important;
+}
+[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {
+    display: none !important;
+}
+.block-container {
+    max-width: 440px !important;
+    width: 100% !important;
+    padding: 0.45rem 0.55rem 0.75rem 0.55rem !important;
+    overflow-x: clip !important;
+}
+div[data-testid="stVerticalBlock"] > div { gap: 0.2rem; }
+div[data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.35rem !important;
+    align-items: end !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stNumberInput"]) {
+    grid-template-columns: 54px minmax(0, 1fr) 54px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.stButton):not(:has([data-testid="stNumberInput"])) {
+    grid-template-columns: minmax(0, 1fr) 44px !important;
+}
+div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+    width: 100% !important;
+    min-width: 0 !important;
+}
+[data-testid="stNumberInputStepDown"],
+[data-testid="stNumberInputStepUp"] {
+    display: none !important;
+}
+div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
+    font-size: 0.62rem !important;
+    color: __TEXT_SUB__ !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    line-height: 1.0 !important;
+    margin-bottom: -0.32rem !important;
+}
+div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {
+    background-color: __BG_CARD__ !important;
+    border-color: __BORDER__ !important;
+    color: __TEXT_MAIN__ !important;
+    border-radius: 7px !important;
+    min-height: 2.05rem !important;
+    height: 2.05rem !important;
+    font-size: 0.84rem !important;
+    width: 100% !important;
+}
+div[data-baseweb="select"] span {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+div[data-baseweb="input"] input {
+    padding: 0.15rem 0.5rem !important;
+    font-size: 0.88rem !important;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+    text-align: center !important;
+    width: 100% !important;
+}
+.stButton > button {
+    background: __BG_CARD__ !important;
+    color: __TEXT_MAIN__ !important;
+    border: 1px solid __BORDER__ !important;
+    border-radius: 7px !important;
+    min-height: 2.05rem !important;
+    height: 2.05rem !important;
+    width: 100% !important;
+    padding: 0 !important;
+    font-weight: 700 !important;
+    font-size: 0.84rem !important;
+    white-space: nowrap !important;
+}
+.stButton > button:hover {
+    border-color: __ACCENT__ !important;
+    color: __ACCENT__ !important;
+}
+.kpi-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: __BG_CARD__;
+    border: 1px solid __BORDER__;
+    border-radius: 8px;
+    padding: 5px 9px;
+    margin: 2px 0;
+    font-size: 12px;
+}
+.kpi-main {
+    font-weight: 700;
+    color: __TEXT_MAIN__;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.kpi-sub {
+    color: __TEXT_SUB__;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+table.sheet {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12.5px;
+    line-height: 1.15;
+    background: __BG_CARD__;
+    border: 1px solid __BORDER__;
+    border-radius: 8px;
+    overflow: hidden;
+}
+table.sheet td, table.sheet th {
+    border-bottom: 1px solid __BORDER__;
+    border-right: 1px solid __BORDER__;
+    padding: 5px 6px;
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+}
+table.sheet td:last-child, table.sheet th:last-child { border-right: none; }
+table.sheet tr:last-child td { border-bottom: none; }
+.col-hdr th {
+    background: __MKT_BG__;
+    color: __TEXT_SUB__;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    padding: 4px 6px;
+    text-align: left;
+}
+.col-hdr th.num { text-align: right; }
+.group-gap td { border: none !important; height: 3px; padding: 0 !important; background: __BG_APP__; }
+.team-lbl { background: __BG_MUTED__; color: __TEXT_MAIN__; font-weight: 700; width: 34%; }
+.h-cell { background: __H_BG__; color: __H_FG__; font-weight: 700; width: 22%; }
+.h-val { background: __H_BG__; color: __H_FG__; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.a-cell { background: __A_BG__; color: __A_FG__; font-weight: 700; width: 22%; }
+.a-val { background: __A_BG__; color: __A_FG__; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.mkt-cell { background: __MKT_BG__; color: __TEXT_MAIN__; width: 25%; font-weight: 700; }
+.side-cell { background: __BG_MUTED__; color: __TEXT_MAIN__; width: 15%; font-weight: 600; }
+.pct-cell { font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; text-align: right; color: __PCT_FG__; }
+.odds-cell { background: __ODDS_BG__; color: __TEXT_MAIN__; font-variant-numeric: tabular-nums; width: 14.5%; text-align: right; }
+</style>
+"""
+
+
+def apply_theme_css(dark: bool) -> None:
+    palette = (
+        {
+            "__BG_APP__": "#090d16",
+            "__BG_CARD__": "#111827",
+            "__BG_MUTED__": "#182234",
+            "__BORDER__": "#28344b",
+            "__TEXT_MAIN__": "#f8fafc",
+            "__TEXT_SUB__": "#94a3b8",
+            "__H_BG__": "#172554",
+            "__H_FG__": "#dbeafe",
+            "__A_BG__": "#2e1065",
+            "__A_FG__": "#ede9fe",
+            "__MKT_BG__": "#141d2e",
+            "__ODDS_BG__": "#0d1422",
+            "__PCT_FG__": "#f8fafc",
+            "__ACCENT__": "#38bdf8",
+        }
+        if dark
+        else {
+            "__BG_APP__": "#eef2f6",
+            "__BG_CARD__": "#ffffff",
+            "__BG_MUTED__": "#f8fafc",
+            "__BORDER__": "#cbd5e1",
+            "__TEXT_MAIN__": "#0f172a",
+            "__TEXT_SUB__": "#475569",
+            "__H_BG__": "#dbeafe",
+            "__H_FG__": "#0f172a",
+            "__A_BG__": "#ede9fe",
+            "__A_FG__": "#0f172a",
+            "__MKT_BG__": "#e2e8f0",
+            "__ODDS_BG__": "#f8fafc",
+            "__PCT_FG__": "#0f172a",
+            "__ACCENT__": "#0369a1",
+        }
+    )
+    css = CSS_TEMPLATE
+    for token, value in palette.items():
+        css = css.replace(token, value)
+    st.markdown(css, unsafe_allow_html=True)
+
+
+def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]], dark: bool) -> str:
+    out = [
+        "<tr class='col-hdr'><th>Market</th><th>Side</th><th class='num'>Prob</th><th class='num'>Dec</th><th class='num'>US</th></tr>",
+    ]
+    for idx, (mkt, s1, p1, s2, p2) in enumerate(rows_spec):
+        if idx > 0:
+            out.append("<tr class='group-gap'><td colspan='5'></td></tr>")
+        out.append(
+            f"<tr><td class='mkt-cell' rowspan='2'>{mkt}</td>"
+            f"<td class='side-cell'>{s1}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p1, dark)}'>{p1*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p1)}</td>"
+            f"<td class='odds-cell'>{am_odds(p1)}</td></tr>"
+            f"<tr><td class='side-cell'>{s2}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p2, dark)}'>{p2*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p2)}</td>"
+            f"<td class='odds-cell'>{am_odds(p2)}</td></tr>"
+        )
+    return "".join(out)
+
+
+if "dark_mode" not in st.session_state:
+    st.session_state["dark_mode"] = True
+
+dark_mode = bool(st.session_state["dark_mode"])
+apply_theme_css(dark_mode)
+
+root_dir = str(Path(__file__).resolve().parent)
+
+top_l, top_r = st.columns([8, 1])
+model_mode = top_l.selectbox("Model", ["Basketball", "Football"], key="model_mode")
+top_r.button(
+    "☀️" if dark_mode else "🌙",
+    use_container_width=True,
+    key="theme_toggle",
+    help="Switch to Light mode" if dark_mode else "Switch to Dark mode",
+    on_click=toggle_theme,
+)
+
+if model_mode == "Basketball":
+    b_leagues = load_basketball_leagues(root_dir)
+    if not b_leagues:
+        st.info("No basketball stats CSVs found under data/basketball/.")
+    else:
+        b_league = st.selectbox("League", list(b_leagues.keys()), key="b_league")
+        lg = b_leagues[b_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home", lg["teams"], index=0, key="b_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="b_away")
+
+        line_key = f"b_line_{b_league}"
+        if line_key not in st.session_state:
+            st.session_state[line_key] = float(lg["default_line"])
+
+        lc1, lc2, lc3 = st.columns([1, 6, 1])
+        lc1.button("-0.5", use_container_width=True, key="b_minus", on_click=step_line, args=(line_key, -0.5))
+        line = lc2.number_input("Line", min_value=0.0, step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
+        lc3.button("+0.5", use_container_width=True, key="b_plus", on_click=step_line, args=(line_key, 0.5))
+
+        hr = lg["ratings"][home]
+        ar = lg["ratings"][away]
+        pace_factor = ((hr["pace"] + ar["pace"]) - lg["avg_pace"]) / 100.0
+        h_pts = pace_factor * (hr["ortg"] + ar["drtg"] - lg["avg_ortg"]) + HOME_COURT_ADJ
+        a_pts = pace_factor * (ar["ortg"] + hr["drtg"] - lg["avg_ortg"]) - HOME_COURT_ADJ
+
+        tot = h_pts + a_pts
+        sigma = lg["sigma_total"]
+        p_over = 1.0 - norm_cdf((line - tot) / sigma)
+        p_under = 1.0 - p_over
+
+        st.markdown(
+            f"<div class='kpi-strip'><span class='kpi-main'>Proj {tot:.1f} · Edge {(tot - line):+.1f}</span>"
+            f"<span class='kpi-sub'>{lg['pace_label']} · SD {sigma:.0f}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+        html = (
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away Pts</td><td class='a-val' colspan='3'>{a_pts:.1f}</td></tr>"
+            "<tr class='group-gap'><td colspan='5'></td></tr>"
+            + render_market_rows([(f"O/U {line:.1f}", "Over", p_over, "Under", p_under)], dark_mode)
+            + "</table>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
+
+else:
+    f_leagues = load_football_leagues(root_dir)
+    if not f_leagues:
+        st.info("No football CSVs found under data/football/.")
+    else:
+        f_league = st.selectbox("League", list(f_leagues.keys()), key="f_league")
+        lg = f_leagues[f_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home", lg["teams"], index=0, key="f_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="f_away")
+
+        rh = lg["ratings"][home]
+        ra = lg["ratings"][away]
+        lh = max(0.15, lg["avg_h"] * rh["h_att"] * ra["a_def"])
+        la = max(0.15, lg["avg_a"] * ra["a_att"] * rh["h_def"])
+
+        max_g = 9
+        hp = [poisson_pmf(i, lh) for i in range(max_g + 1)]
+        ap = [poisson_pmf(j, la) for j in range(max_g + 1)]
+        tot_p = o25 = o35 = btts = 0.0
+        for i in range(max_g + 1):
+            for j in range(max_g + 1):
+                v = hp[i] * ap[j] * dc_tau(i, j, lh, la)
+                tot_p += v
+                if i + j >= 3:
+                    o25 += v
+                if i + j >= 4:
+                    o35 += v
+                if i > 0 and j > 0:
+                    btts += v
+        if tot_p > 0:
+            o25 /= tot_p
+            o35 /= tot_p
+            btts /= tot_p
+
+        st.markdown(
+            f"<div class='kpi-strip'><span class='kpi-main'>Total xG {lh + la:.2f}</span>"
+            "<span class='kpi-sub'>Dixon–Coles</span></div>",
+            unsafe_allow_html=True,
+        )
+
+        html = (
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-val' colspan='3'>{lh:.2f}</td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-val' colspan='3'>{la:.2f}</td></tr>"
+            "<tr class='group-gap'><td colspan='5'></td></tr>"
+            + render_market_rows(
+                [
+                    ("O/U 2.5", "Over", o25, "Under", 1.0 - o25),
+                    ("O/U 3.5", "Over", o35, "Under", 1.0 - o35),
+                    ("BTTS", "Yes", btts, "No", 1.0 - btts),
+                ],
+                dark_mode,
+            )
+            + "</table>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
