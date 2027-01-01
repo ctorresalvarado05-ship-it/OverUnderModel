@@ -16,6 +16,7 @@ PSEUDO_PACE, PSEUDO_ORTG, PSEUDO_DRTG = 3.0, 5.0, 8.0
 HOME_COURT_ADJ = 3.5
 SIGMA_NBA = 19.0
 SIGMA_EUROLEAGUE = 16.0
+THEME_OPTIONS = ["🌙 Dark", "☀️ Light"]
 
 HOME_COLS = ["home_team_name", "home_team", "home", "team_a"]
 AWAY_COLS = ["away_team_name", "away_team", "away", "team_b"]
@@ -69,22 +70,22 @@ def am_odds(p: float) -> str:
 def heat_bg(p: float, dark: bool) -> str:
     if dark:
         if p >= 0.70:
-            return "#166534"
-        if p >= 0.55:
             return "#14532d"
+        if p >= 0.55:
+            return "#166534"
         if p >= 0.45:
             return "#27272a"
         if p >= 0.30:
             return "#7c2d12"
         return "#7f1d1d"
     if p >= 0.70:
-        return "#43a047"
+        return "#2e7d32"
     if p >= 0.55:
-        return "#a5d6a7"
+        return "#81c784"
     if p >= 0.45:
-        return "#f3f4f6"
+        return "#e2e8f0"
     if p >= 0.30:
-        return "#f4a28c"
+        return "#ffab91"
     return "#e57373"
 
 
@@ -272,153 +273,195 @@ def load_basketball_leagues(root_str: str) -> dict:
     return leagues
 
 
-def apply_theme_css(dark: bool) -> None:
-    if dark:
-        bg_app = "#0b0f17"
-        bg_card = "#111827"
-        bg_muted = "#1f2937"
-        border = "#2d3748"
-        text_main = "#f3f4f6"
-        text_sub = "#9ca3af"
-        h_bg = "#172554"
-        h_fg = "#dbeafe"
-        a_bg = "#2e1065"
-        a_fg = "#ede9fe"
-        mkt_bg = "#182030"
-        odds_bg = "#111827"
-        pct_fg = "#f9fafb"
-        accent = "#38bdf8"
-    else:
-        bg_app = "#f5f7fa"
-        bg_card = "#ffffff"
-        bg_muted = "#f1f5f9"
-        border = "#cbd5e1"
-        text_main = "#0f172a"
-        text_sub = "#475569"
-        h_bg = "#dbeafe"
-        h_fg = "#0f172a"
-        a_bg = "#ede9fe"
-        a_fg = "#0f172a"
-        mkt_bg = "#e2e8f0"
-        odds_bg = "#f8fafc"
-        pct_fg = "#0f172a"
-        accent = "#0284c7"
+CSS_TEMPLATE = """
+<style>
+html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {
+    font-family: Arial, Helvetica, sans-serif !important;
+}
+[data-testid="stAppViewContainer"] {
+    background: __BG_APP__ !important;
+    color: __TEXT_MAIN__ !important;
+}
+[data-testid="stHeader"] {
+    background: transparent !important;
+}
+.block-container {
+    max-width: 520px !important;
+    padding: 2.35rem 0.75rem 2.25rem 0.75rem !important;
+}
+.sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: __BG_CARD__;
+    border: 1px solid __BORDER__;
+    border-radius: 10px;
+    padding: 10px 13px;
+    margin: 4px 0 10px 0;
+}
+.sheet-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: __TEXT_MAIN__;
+    letter-spacing: 0.2px;
+}
+.sheet-sub {
+    font-size: 12px;
+    color: __TEXT_SUB__;
+    font-variant-numeric: tabular-nums;
+}
+.sheet-pill {
+    font-size: 11px;
+    font-weight: 700;
+    color: __ACCENT__;
+    border: 1px solid __BORDER__;
+    border-radius: 999px;
+    padding: 3px 9px;
+    background: __BG_MUTED__;
+    white-space: nowrap;
+}
+div[data-testid="stVerticalBlock"] > div { gap: 0.4rem; }
+div[data-testid="stHorizontalBlock"] { gap: 0.45rem !important; }
+div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {
+    font-size: 0.72rem !important;
+    color: __TEXT_SUB__ !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: -0.2rem !important;
+}
+div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {
+    background-color: __BG_CARD__ !important;
+    border-color: __BORDER__ !important;
+    color: __TEXT_MAIN__ !important;
+    border-radius: 8px !important;
+    min-height: 2.35rem !important;
+    font-size: 0.92rem !important;
+}
+.stButton > button {
+    background: __BG_CARD__ !important;
+    color: __TEXT_MAIN__ !important;
+    border: 1px solid __BORDER__ !important;
+    border-radius: 8px !important;
+    min-height: 2.35rem !important;
+    padding: 0.25rem 0.5rem !important;
+    font-weight: 700 !important;
+    font-size: 0.9rem !important;
+}
+.stButton > button:hover {
+    border-color: __ACCENT__ !important;
+    color: __ACCENT__ !important;
+}
+table.sheet {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13.5px;
+    line-height: 1.25;
+    background: __BG_CARD__;
+    border: 1px solid __BORDER__;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 4px;
+}
+table.sheet td, table.sheet th {
+    border-bottom: 1px solid __BORDER__;
+    border-right: 1px solid __BORDER__;
+    padding: 8px 9px;
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+}
+table.sheet td:last-child, table.sheet th:last-child { border-right: none; }
+table.sheet tr:last-child td { border-bottom: none; }
+.col-hdr th {
+    background: __MKT_BG__;
+    color: __TEXT_SUB__;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 6px 8px;
+    text-align: left;
+}
+.col-hdr th.num { text-align: right; }
+.spacer td { border: none !important; height: 6px; padding: 0 !important; background: __BG_APP__; }
+.team-lbl { background: __BG_MUTED__; color: __TEXT_MAIN__; font-weight: 700; width: 32%; }
+.h-cell { background: __H_BG__; color: __H_FG__; font-weight: 700; width: 23%; }
+.h-val { background: __H_BG__; color: __H_FG__; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.a-cell { background: __A_BG__; color: __A_FG__; font-weight: 700; width: 23%; }
+.a-val { background: __A_BG__; color: __A_FG__; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.hdr-cell { background: __MKT_BG__; color: __TEXT_MAIN__; font-weight: 700; padding: 6px 9px !important; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; }
+.mkt-cell { background: __MKT_BG__; color: __TEXT_MAIN__; width: 25%; font-weight: 700; }
+.side-cell { background: __BG_MUTED__; color: __TEXT_MAIN__; width: 15%; font-weight: 600; }
+.pct-cell { font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; text-align: right; color: __PCT_FG__; }
+.odds-cell { background: __ODDS_BG__; color: __TEXT_MAIN__; font-variant-numeric: tabular-nums; width: 14.5%; text-align: right; }
+.compact-meta { font-size: 12px; color: __TEXT_SUB__; margin-top: 6px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+    div[data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+    }
+    .stepper-row > div[data-testid="column"] {
+        flex: 1 1 0 !important;
+        min-width: 0 !important;
+    }
+    table.sheet { font-size: 12.5px; }
+    table.sheet td, table.sheet th { padding: 6px 6px; }
+}
+</style>
+"""
 
-    st.markdown(
-        f"""
-        <style>
-        html, body, [class*="stApp"], .stMarkdown, .stSelectbox, .stNumberInput, .stButton, button, input, select, label, p, span, div {{
-            font-family: Arial, Helvetica, sans-serif !important;
-        }}
-        [data-testid="stAppViewContainer"] {{
-            background: {bg_app} !important;
-            color: {text_main} !important;
-        }}
-        [data-testid="stHeader"] {{
-            background: transparent !important;
-        }}
-        .block-container {{
-            max-width: 500px !important;
-            padding: 0.7rem 0.65rem 2rem 0.65rem !important;
-        }}
-        .app-topbar {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: {bg_card};
-            border: 1px solid {border};
-            border-radius: 10px;
-            padding: 8px 12px;
-            margin-bottom: 8px;
-        }}
-        .app-title {{
-            font-size: 15px;
-            font-weight: 700;
-            color: {text_main};
-            letter-spacing: 0.2px;
-        }}
-        .app-badge {{
-            font-size: 11px;
-            font-weight: 700;
-            color: {accent};
-            border: 1px solid {border};
-            border-radius: 999px;
-            padding: 2px 8px;
-            background: {bg_muted};
-        }}
-        div[data-testid="stVerticalBlock"] > div {{ gap: 0.32rem; }}
-        div[data-testid="stHorizontalBlock"] {{
-            gap: 0.35rem !important;
-            flex-wrap: nowrap !important;
-        }}
-        div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {{
-            font-size: 0.75rem !important;
-            color: {text_sub} !important;
-            font-weight: 600 !important;
-            margin-bottom: -0.25rem !important;
-        }}
-        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {{
-            background-color: {bg_card} !important;
-            border-color: {border} !important;
-            color: {text_main} !important;
-            border-radius: 8px !important;
-            min-height: 2.2rem !important;
-            font-size: 0.9rem !important;
-        }}
-        .stButton > button {{
-            background: {bg_card} !important;
-            color: {text_main} !important;
-            border: 1px solid {border} !important;
-            border-radius: 8px !important;
-            min-height: 2.2rem !important;
-            padding: 0.2rem 0.35rem !important;
-            font-weight: 700 !important;
-            font-size: 0.88rem !important;
-        }}
-        .stButton > button:hover {{
-            border-color: {accent} !important;
-        }}
-        table.sheet {{
-            width: 100%;
-            table-layout: fixed;
-            border-collapse: collapse;
-            font-size: 13.5px;
-            line-height: 1.25;
-            background: {bg_card};
-            border: 1px solid {border};
-            border-radius: 10px;
-            overflow: hidden;
-        }}
-        table.sheet td {{
-            border: 1px solid {border};
-            padding: 7px 8px;
-            overflow-wrap: anywhere;
-            vertical-align: middle;
-        }}
-        .spacer td {{ border: none; height: 5px; padding: 0; background: {bg_app}; }}
-        .team-lbl {{ background: {bg_muted}; color: {text_main}; font-weight: 700; width: 31%; }}
-        .h-cell {{ background: {h_bg}; color: {h_fg}; font-weight: 700; width: 22%; }}
-        .h-val {{ background: {h_bg}; color: {h_fg}; font-weight: 700; text-align: right; }}
-        .a-cell {{ background: {a_bg}; color: {a_fg}; font-weight: 700; width: 22%; }}
-        .a-val {{ background: {a_bg}; color: {a_fg}; font-weight: 700; text-align: right; }}
-        .hdr-cell {{ background: {mkt_bg}; color: {text_main}; font-weight: 700; padding: 5px 8px !important; }}
-        .mkt-cell {{ background: {mkt_bg}; color: {text_main}; width: 25%; font-weight: 700; }}
-        .side-cell {{ background: {bg_muted}; color: {text_main}; width: 15%; font-weight: 600; }}
-        .pct-cell {{ font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; text-align: right; color: {pct_fg}; }}
-        .odds-cell {{ background: {odds_bg}; color: {text_main}; font-variant-numeric: tabular-nums; width: 14.5%; text-align: right; }}
-        .compact-meta {{ font-size: 12px; color: {text_sub}; margin-top: 5px; text-align: right; }}
-        @media (max-width: 480px) {{
-            table.sheet {{ font-size: 12.5px; }}
-            table.sheet td {{ padding: 6px 5px; }}
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
+
+def apply_theme_css(dark: bool) -> None:
+    palette = (
+        {
+            "__BG_APP__": "#090d16",
+            "__BG_CARD__": "#111827",
+            "__BG_MUTED__": "#1b2436",
+            "__BORDER__": "#2a364d",
+            "__TEXT_MAIN__": "#f8fafc",
+            "__TEXT_SUB__": "#94a3b8",
+            "__H_BG__": "#172554",
+            "__H_FG__": "#dbeafe",
+            "__A_BG__": "#2e1065",
+            "__A_FG__": "#ede9fe",
+            "__MKT_BG__": "#161f30",
+            "__ODDS_BG__": "#0f172a",
+            "__PCT_FG__": "#f8fafc",
+            "__ACCENT__": "#38bdf8",
+        }
+        if dark
+        else {
+            "__BG_APP__": "#f1f5f9",
+            "__BG_CARD__": "#ffffff",
+            "__BG_MUTED__": "#f8fafc",
+            "__BORDER__": "#cbd5e1",
+            "__TEXT_MAIN__": "#0f172a",
+            "__TEXT_SUB__": "#475569",
+            "__H_BG__": "#dbeafe",
+            "__H_FG__": "#0f172a",
+            "__A_BG__": "#ede9fe",
+            "__A_FG__": "#0f172a",
+            "__MKT_BG__": "#e2e8f0",
+            "__ODDS_BG__": "#f8fafc",
+            "__PCT_FG__": "#0f172a",
+            "__ACCENT__": "#0369a1",
+        }
     )
+    css = CSS_TEMPLATE
+    for token, value in palette.items():
+        css = css.replace(token, value)
+    st.markdown(css, unsafe_allow_html=True)
 
 
 def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]], dark: bool) -> str:
-    out = []
+    out = [
+        "<tr class='col-hdr'><th>Market</th><th>Side</th><th class='num'>Prob</th><th class='num'>Dec</th><th class='num'>US</th></tr>",
+        "<tr class='spacer'><td colspan='5'></td></tr>",
+    ]
     for mkt, s1, p1, s2, p2 in rows_spec:
         out.append(
             f"<tr><td class='mkt-cell' rowspan='2'>{mkt}</td>"
@@ -439,14 +482,10 @@ root_dir = str(Path(__file__).resolve().parent)
 
 top_l, top_r = st.columns([2.2, 1.0])
 model_mode = top_l.selectbox("Model", ["Basketball", "Football"], key="model_mode")
-theme_mode = top_r.selectbox("Theme", ["Dark", "Light"], key="theme_mode")
-dark_mode = theme_mode == "Dark"
+theme_mode = top_r.selectbox("Theme", THEME_OPTIONS, key="theme_mode")
+dark_mode = theme_mode.startswith("🌙")
 
 apply_theme_css(dark_mode)
-st.markdown(
-    f"<div class='app-topbar'><span class='app-title'>{model_mode} Sheet</span><span class='app-badge'>{theme_mode}</span></div>",
-    unsafe_allow_html=True,
-)
 
 if model_mode == "Basketball":
     b_leagues = load_basketball_leagues(root_dir)
@@ -463,10 +502,12 @@ if model_mode == "Basketball":
         if line_key not in st.session_state:
             st.session_state[line_key] = float(lg["default_line"])
 
+        st.markdown("<div class='stepper-row'>", unsafe_allow_html=True)
         lc1, lc2, lc3 = st.columns([0.85, 2.3, 0.85])
         lc1.button("-0.5", width="stretch", key="b_minus", on_click=step_line, args=(line_key, -0.5))
         line = lc2.number_input("Line", min_value=0.0, step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
         lc3.button("+0.5", width="stretch", key="b_plus", on_click=step_line, args=(line_key, 0.5))
+        st.markdown("</div>", unsafe_allow_html=True)
 
         hr = lg["ratings"][home]
         ar = lg["ratings"][away]
@@ -479,6 +520,14 @@ if model_mode == "Basketball":
         p_over = 1.0 - norm_cdf((line - tot) / sigma)
         p_under = 1.0 - p_over
 
+        st.markdown(
+            "<div class='sheet-header'>"
+            f"<div><div class='sheet-title'>Basketball</div><div class='sheet-sub'>{b_league} · Proj Total {tot:.1f}</div></div>"
+            f"<span class='sheet-pill'>{theme_mode} · {lg['pace_label']} · SD {sigma:.0f}</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
         html = (
             "<table class='sheet'>"
             f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
@@ -487,7 +536,7 @@ if model_mode == "Basketball":
             "<tr class='spacer'><td colspan='5'></td></tr>"
             + render_market_rows([(f"O/U {line:.1f}", "Over", p_over, "Under", p_under)], dark_mode)
             + "</table>"
-            f"<div class='compact-meta'>Total: {tot:.1f} · {lg['pace_label']} · SD: {sigma:.0f}</div>"
+            f"<div class='compact-meta'>Line {line:.1f} · Edge {(tot - line):+.1f} pts</div>"
         )
         st.markdown(html, unsafe_allow_html=True)
 
@@ -526,13 +575,19 @@ else:
             o35 /= tot_p
             btts /= tot_p
 
+        st.markdown(
+            "<div class='sheet-header'>"
+            f"<div><div class='sheet-title'>Football</div><div class='sheet-sub'>{f_league} · Total xG {lh + la:.2f}</div></div>"
+            f"<span class='sheet-pill'>{theme_mode} · Dixon–Coles</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
         html = (
             "<table class='sheet'>"
             f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-val' colspan='3'>{lh:.2f}</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
             f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-val' colspan='3'>{la:.2f}</td></tr>"
-            "<tr class='spacer'><td colspan='5'></td></tr>"
-            "<tr><td class='hdr-cell' colspan='5'>Odds</td></tr>"
             "<tr class='spacer'><td colspan='5'></td></tr>"
             + render_market_rows(
                 [
