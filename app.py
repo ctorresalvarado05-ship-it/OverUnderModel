@@ -331,4 +331,217 @@ def apply_theme_css(dark: bool) -> None:
             padding: 8px 12px;
             margin-bottom: 8px;
         }}
-        .
+        .app-title {{
+            font-size: 15px;
+            font-weight: 700;
+            color: {text_main};
+            letter-spacing: 0.2px;
+        }}
+        .app-badge {{
+            font-size: 11px;
+            font-weight: 700;
+            color: {accent};
+            border: 1px solid {border};
+            border-radius: 999px;
+            padding: 2px 8px;
+            background: {bg_muted};
+        }}
+        div[data-testid="stVerticalBlock"] > div {{ gap: 0.32rem; }}
+        div[data-testid="stHorizontalBlock"] {{
+            gap: 0.35rem !important;
+            flex-wrap: nowrap !important;
+        }}
+        div[data-testid="stSelectbox"] label, div[data-testid="stNumberInput"] label {{
+            font-size: 0.75rem !important;
+            color: {text_sub} !important;
+            font-weight: 600 !important;
+            margin-bottom: -0.25rem !important;
+        }}
+        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {{
+            background-color: {bg_card} !important;
+            border-color: {border} !important;
+            color: {text_main} !important;
+            border-radius: 8px !important;
+            min-height: 2.2rem !important;
+            font-size: 0.9rem !important;
+        }}
+        .stButton > button {{
+            background: {bg_card} !important;
+            color: {text_main} !important;
+            border: 1px solid {border} !important;
+            border-radius: 8px !important;
+            min-height: 2.2rem !important;
+            padding: 0.2rem 0.35rem !important;
+            font-weight: 700 !important;
+            font-size: 0.88rem !important;
+        }}
+        .stButton > button:hover {{
+            border-color: {accent} !important;
+        }}
+        table.sheet {{
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 13.5px;
+            line-height: 1.25;
+            background: {bg_card};
+            border: 1px solid {border};
+            border-radius: 10px;
+            overflow: hidden;
+        }}
+        table.sheet td {{
+            border: 1px solid {border};
+            padding: 7px 8px;
+            overflow-wrap: anywhere;
+            vertical-align: middle;
+        }}
+        .spacer td {{ border: none; height: 5px; padding: 0; background: {bg_app}; }}
+        .team-lbl {{ background: {bg_muted}; color: {text_main}; font-weight: 700; width: 31%; }}
+        .h-cell {{ background: {h_bg}; color: {h_fg}; font-weight: 700; width: 22%; }}
+        .h-val {{ background: {h_bg}; color: {h_fg}; font-weight: 700; text-align: right; }}
+        .a-cell {{ background: {a_bg}; color: {a_fg}; font-weight: 700; width: 22%; }}
+        .a-val {{ background: {a_bg}; color: {a_fg}; font-weight: 700; text-align: right; }}
+        .hdr-cell {{ background: {mkt_bg}; color: {text_main}; font-weight: 700; padding: 5px 8px !important; }}
+        .mkt-cell {{ background: {mkt_bg}; color: {text_main}; width: 25%; font-weight: 700; }}
+        .side-cell {{ background: {bg_muted}; color: {text_main}; width: 15%; font-weight: 600; }}
+        .pct-cell {{ font-weight: 700; font-variant-numeric: tabular-nums; width: 16%; text-align: right; color: {pct_fg}; }}
+        .odds-cell {{ background: {odds_bg}; color: {text_main}; font-variant-numeric: tabular-nums; width: 14.5%; text-align: right; }}
+        .compact-meta {{ font-size: 12px; color: {text_sub}; margin-top: 5px; text-align: right; }}
+        @media (max-width: 480px) {{
+            table.sheet {{ font-size: 12.5px; }}
+            table.sheet td {{ padding: 6px 5px; }}
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_market_rows(rows_spec: list[tuple[str, str, float, str, float]], dark: bool) -> str:
+    out = []
+    for mkt, s1, p1, s2, p2 in rows_spec:
+        out.append(
+            f"<tr><td class='mkt-cell' rowspan='2'>{mkt}</td>"
+            f"<td class='side-cell'>{s1}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p1, dark)}'>{p1*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p1)}</td>"
+            f"<td class='odds-cell'>{am_odds(p1)}</td></tr>"
+            f"<tr><td class='side-cell'>{s2}</td>"
+            f"<td class='pct-cell' style='background:{heat_bg(p2, dark)}'>{p2*100:.1f}%</td>"
+            f"<td class='odds-cell'>{dec_odds(p2)}</td>"
+            f"<td class='odds-cell'>{am_odds(p2)}</td></tr>"
+            f"<tr class='spacer'><td colspan='5'></td></tr>"
+        )
+    return "".join(out)
+
+
+root_dir = str(Path(__file__).resolve().parent)
+
+top_l, top_r = st.columns([2.2, 1.0])
+model_mode = top_l.selectbox("Model", ["Basketball", "Football"], key="model_mode")
+theme_mode = top_r.selectbox("Theme", ["Dark", "Light"], key="theme_mode")
+dark_mode = theme_mode == "Dark"
+
+apply_theme_css(dark_mode)
+st.markdown(
+    f"<div class='app-topbar'><span class='app-title'>{model_mode} Sheet</span><span class='app-badge'>{theme_mode}</span></div>",
+    unsafe_allow_html=True,
+)
+
+if model_mode == "Basketball":
+    b_leagues = load_basketball_leagues(root_dir)
+    if not b_leagues:
+        st.info("No basketball stats CSVs found under data/basketball/.")
+    else:
+        b_league = st.selectbox("League", list(b_leagues.keys()), key="b_league")
+        lg = b_leagues[b_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home", lg["teams"], index=0, key="b_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="b_away")
+
+        line_key = f"b_line_{b_league}"
+        if line_key not in st.session_state:
+            st.session_state[line_key] = float(lg["default_line"])
+
+        lc1, lc2, lc3 = st.columns([0.85, 2.3, 0.85])
+        lc1.button("-0.5", width="stretch", key="b_minus", on_click=step_line, args=(line_key, -0.5))
+        line = lc2.number_input("Line", min_value=0.0, step=0.5, format="%.1f", key=line_key, label_visibility="collapsed")
+        lc3.button("+0.5", width="stretch", key="b_plus", on_click=step_line, args=(line_key, 0.5))
+
+        hr = lg["ratings"][home]
+        ar = lg["ratings"][away]
+        pace_factor = ((hr["pace"] + ar["pace"]) - lg["avg_pace"]) / 100.0
+        h_pts = pace_factor * (hr["ortg"] + ar["drtg"] - lg["avg_ortg"]) + HOME_COURT_ADJ
+        a_pts = pace_factor * (ar["ortg"] + hr["drtg"] - lg["avg_ortg"]) - HOME_COURT_ADJ
+
+        tot = h_pts + a_pts
+        sigma = lg["sigma_total"]
+        p_over = 1.0 - norm_cdf((line - tot) / sigma)
+        p_under = 1.0 - p_over
+
+        html = (
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home Pts</td><td class='h-val' colspan='3'>{h_pts:.1f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away Pts</td><td class='a-val' colspan='3'>{a_pts:.1f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            + render_market_rows([(f"O/U {line:.1f}", "Over", p_over, "Under", p_under)], dark_mode)
+            + "</table>"
+            f"<div class='compact-meta'>Total: {tot:.1f} · {lg['pace_label']} · SD: {sigma:.0f}</div>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
+
+else:
+    f_leagues = load_football_leagues(root_dir)
+    if not f_leagues:
+        st.info("No football CSVs found under data/football/.")
+    else:
+        f_league = st.selectbox("League", list(f_leagues.keys()), key="f_league")
+        lg = f_leagues[f_league]
+        c1, c2 = st.columns(2)
+        home = c1.selectbox("Home", lg["teams"], index=0, key="f_home")
+        away = c2.selectbox("Away", lg["teams"], index=min(1, len(lg["teams"]) - 1), key="f_away")
+
+        rh = lg["ratings"][home]
+        ra = lg["ratings"][away]
+        lh = max(0.15, lg["avg_h"] * rh["h_att"] * ra["a_def"])
+        la = max(0.15, lg["avg_a"] * ra["a_att"] * rh["h_def"])
+
+        max_g = 9
+        hp = [poisson_pmf(i, lh) for i in range(max_g + 1)]
+        ap = [poisson_pmf(j, la) for j in range(max_g + 1)]
+        tot_p = o25 = o35 = btts = 0.0
+        for i in range(max_g + 1):
+            for j in range(max_g + 1):
+                v = hp[i] * ap[j] * dc_tau(i, j, lh, la)
+                tot_p += v
+                if i + j >= 3:
+                    o25 += v
+                if i + j >= 4:
+                    o35 += v
+                if i > 0 and j > 0:
+                    btts += v
+        if tot_p > 0:
+            o25 /= tot_p
+            o35 /= tot_p
+            btts /= tot_p
+
+        html = (
+            "<table class='sheet'>"
+            f"<tr><td class='team-lbl'>{home}</td><td class='h-cell'>Home xG</td><td class='h-val' colspan='3'>{lh:.2f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            f"<tr><td class='team-lbl'>{away}</td><td class='a-cell'>Away xG</td><td class='a-val' colspan='3'>{la:.2f}</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            "<tr><td class='hdr-cell' colspan='5'>Odds</td></tr>"
+            "<tr class='spacer'><td colspan='5'></td></tr>"
+            + render_market_rows(
+                [
+                    ("O/U 2.5", "Over", o25, "Under", 1.0 - o25),
+                    ("O/U 3.5", "Over", o35, "Under", 1.0 - o35),
+                    ("BTTS", "Yes", btts, "No", 1.0 - btts),
+                ],
+                dark_mode,
+            )
+            + "</table>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
